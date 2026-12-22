@@ -1048,6 +1048,43 @@ object MiLinkServiceHook : HookContext() {
         applyIcon(target, target.id, handler.icon(target))
     }
 
+    private fun bindGameControl(view: View) {
+        if (activeHandler() !== gameModeHandler) return
+        val owner = currentAddress ?: return
+        val click = View.OnClickListener { clicked ->
+            runCatching {
+                if (!view.isAttachedToWindow || currentAddress != owner || activeHandler() !== gameModeHandler ||
+                    !consumeCustomButtonClick()) return@runCatching
+                val desired = !currentGameMode
+                sendOppoGameMode(desired, clicked.context)
+                view.postDelayed({
+                    if (owner == currentAddress) runCatching { requestBluetoothStatus("game-confirm") }
+                }, 800L)
+            }.onFailure { Log.w(TAG, "Game button dispatch failed", it) }
+        }
+        listOfNotNull(view, findViewByEntryName(view, "item_cardview"), findViewByEntryName(view, "item_container"))
+            .distinct().forEach { it.setOnClickListener(click) }
+        gameControl = WeakReference(view)
+        GameSwitchFace.bind(view, currentGameMode)
+    }
+
+    private var gameControl: WeakReference<View>? = null
+
+    private fun scheduleGameBinding(view: View, subtitle: TextView) {
+        if (activeHandler() !== gameModeHandler) {
+            GameSwitchFace.reset(view)
+            return
+        }
+        val owner = currentAddress ?: return
+        fun bind() {
+            if (!subtitle.isAttachedToWindow || currentAddress != owner) return
+            runCatching { bindGameControl(view) }
+                .onFailure { Log.w(TAG, "Game control binding failed", it) }
+        }
+        subtitle.post { bind() }
+        subtitle.postDelayed({ bind() }, 380L)
+    }
+
     private fun installLowerButtonClick(detail: View, control: View?, card: View?) {
         listOfNotNull(control, card).distinct().forEach { target ->
             lowerCustomButtonViews.removeAll { reference ->
@@ -1327,6 +1364,14 @@ object MiLinkServiceHook : HookContext() {
                     OppoPodsAction.ACTION_PODS_GAME_MODE_CHANGED -> {
                         currentAddress = intent.getStringExtra("address") ?: currentAddress
                         currentGameMode = intent.getBooleanExtra("enabled", currentGameMode)
+                        gameControl?.get()?.let { control ->
+                            control.post {
+                                if (gameControl?.get() === control && control.isAttachedToWindow && activeHandler() === gameModeHandler) {
+                                    runCatching { GameSwitchFace.bind(control, currentGameMode) }
+                                        .onFailure { Log.w(TAG, "Game status refresh failed", it) }
+                                }
+                            }
+                        }
                         currentAddress?.let { knownOppoAddresses.add(it.uppercase()) }
                         saveState(context)
                         notifyFindRingChanged()
@@ -1786,6 +1831,7 @@ object MiLinkServiceHook : HookContext() {
                     view.findViewById<TextView>(subtitleId)
                 }
                 ?: return
+            scheduleGameBinding(view, subtitle)
             subtitle.text = text ?: ""
             subtitle.visibility = if (text == null) View.GONE else View.VISIBLE
             Log.d(TAG, "applySubtitle set text=$text")
