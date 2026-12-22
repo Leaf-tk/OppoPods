@@ -1107,8 +1107,13 @@ object RfcommController {
             return
         }
 
-        // Try parse as batch query response for game mode (Cmd=0x810D)
-        val gameModeResult = GameModeParser.parseForFeature(packet, activeProfile.gameModeFeatureId())
+        // 0x810D can contain both switches. Apply dual device before the game-mode return.
+        val batchStatus = GameModeParser.parseStatus(packet)
+        batchStatus?.dualDevice?.let {
+            currentDualDevice = it
+            changeUIDualDeviceStatus(it)
+        }
+        val gameModeResult = batchStatus?.gameModeFor(activeProfile.gameModeFeatureId())
         if (gameModeResult != null) {
             Log.d(TAG, "Game mode received: $gameModeResult")
             lastGameModeStatusUpdateMs = SystemClock.elapsedRealtime()
@@ -1128,16 +1133,11 @@ object RfcommController {
             return
         }
 
-        // Try parse batch status for autoPlayPause / dualDevice / spatialSound
-        val batchStatus = GameModeParser.parseStatus(packet)
+        // Remaining batch status for autoPlayPause / spatialSound
         if (batchStatus != null) {
             batchStatus.autoPlayPause?.let {
                 currentAutoPlayPause = it
                 changeUIAutoPlayPauseStatus(it)
-            }
-            batchStatus.dualDevice?.let {
-                currentDualDevice = it
-                changeUIDualDeviceStatus(it)
             }
             batchStatus.spatialSound?.let {
                 if (!remoteSupportsHeadsetSpatialType) {
