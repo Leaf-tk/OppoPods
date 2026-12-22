@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import moe.chenxy.oppopods.utils.canShowConnectionUi
 import android.view.Surface
 import android.view.TextureView
 import androidx.activity.ComponentActivity
@@ -74,6 +75,10 @@ import moe.chenxy.oppopods.utils.miuiStrongToast.data.batteryStatusCompat
 class ConnectionPopupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!canShowConnectionUi()) {
+            finish()
+            return
+        }
 
         window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
         window.statusBarColor = AndroidColor.TRANSPARENT

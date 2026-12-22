@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import moe.chenxy.oppopods.utils.canShowConnectionUi
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.media.MediaRoute2Info
@@ -59,6 +60,7 @@ object RfcommController {
 
     // Status
     private var mShowedConnectedToast = false
+    @Volatile private var transientUiAllowedForSession = false
     @Volatile
     private var isPodConnected = false
     @Volatile
@@ -124,6 +126,10 @@ object RfcommController {
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(p0: Context?, p1: Intent?) {
+            if (p1?.action == Intent.ACTION_SCREEN_OFF) {
+                transientUiAllowedForSession = false
+                return
+            }
             p1?.let { handleUIEvent(it, p0) }
         }
     }
@@ -591,7 +597,7 @@ object RfcommController {
 
         if (shouldShowToast) {
             mShowedConnectedToast = true
-            if (showConnectionBatteryIslandEnabled) {
+            if (showConnectionBatteryIslandEnabled && transientUiAllowedForSession && context.canShowConnectionUi()) {
                 MiuiStrongToastUtil.showPodsBatteryToastByMiuiBt(
                     context,
                     batteryParams,
@@ -599,7 +605,7 @@ object RfcommController {
                     mDevice
                 )
             }
-            if (showConnectionPopupEnabled) {
+            if (showConnectionPopupEnabled && transientUiAllowedForSession && context.canShowConnectionUi()) {
                 showConnectionPopup(context, batteryParams)
             }
         }
@@ -689,6 +695,7 @@ object RfcommController {
             currentSpatialAudioMode = SpatialAudioMode.OFF
             currentSpatialSound = false
         }
+        transientUiAllowedForSession = context.canShowConnectionUi()
         mContext = context
         mDevice = device
         mPrefs = prefs
@@ -715,6 +722,7 @@ object RfcommController {
         Log.d(TAG, "RFCOMM connection method initial: ${rfcommConnectionMethod.preferenceValue}")
 
         context.registerReceiver(broadcastReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
             this.addAction(OppoPodsAction.ACTION_ANC_SELECT)
             this.addAction(OppoPodsAction.ACTION_ANC_VARIANT_SELECT)
             this.addAction(OppoPodsAction.ACTION_CALIBRATION_COMMAND)
