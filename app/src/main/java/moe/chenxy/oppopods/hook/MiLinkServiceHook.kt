@@ -1240,8 +1240,18 @@ object MiLinkServiceHook : HookContext() {
         return false
     }
 
+    private var lastControl: WeakReference<View>? = null
+    private fun refreshMiCard(view: View) {
+        if (!view.isAttachedToWindow) return
+        lastControl = WeakReference(view)
+        val root = view.rootView
+        runCatching { MiCardBattery.apply(root, currentBattery) }.onFailure { Log.w(TAG, "Battery UI skipped", it) }
+        MiCardShape.apply(root, view)
+    }
+
     private fun applyCustomButtonAppearance(view: View?, handler: CustomButtonHandler) {
         val target = view ?: return
+        target.post { refreshMiCard(target) }
         val active = handler.isActive()
         setSynergyTitle(target, handler.title())
         applySubtitle(target, target.id, handler.subtitle(active))
@@ -1515,6 +1525,11 @@ object MiLinkServiceHook : HookContext() {
                     OppoPodsAction.ACTION_PODS_BATTERY_CHANGED -> {
                         currentAddress = intent.getStringExtra("address") ?: currentAddress
                         currentBattery = intent.batteryStatusCompat() ?: currentBattery
+                        lastControl?.get()?.let { control ->
+                            control.post {
+                                if (lastControl?.get() === control) refreshMiCard(control)
+                            }
+                        }
                         currentAddress?.let { knownOppoAddresses.add(it.uppercase()) }
                         saveState(context)
                     }
@@ -2002,6 +2017,24 @@ object MiLinkServiceHook : HookContext() {
                 ?: return
             subtitle.text = text ?: ""
             subtitle.visibility = if (text == null) View.GONE else View.VISIBLE
+            if (text != null) {
+                fun styleCard() = runCatching {
+                    if (!subtitle.isAttachedToWindow || subtitle.text.toString() != text.toString()) return@runCatching
+                    fun labels(parent: View, query: String): List<TextView> {
+                        val hits = ArrayList<View>()
+                        parent.findViewsWithText(hits, query, View.FIND_VIEWS_WITH_TEXT)
+                        return hits.filterIsInstance<TextView>()
+                    }
+                    val caption = activeHandler()?.title()?.toString().orEmpty()
+                    val title = if (caption.isNotEmpty()) labels(view, caption).firstOrNull() else null
+                    val ink = title?.currentTextColor ?: android.graphics.Color.WHITE
+                    subtitle.setTextColor(ink)
+                    subtitle.alpha = 0.82f
+                    refreshMiCard(view)
+                }.onFailure { Log.w(TAG, "Card styling skipped", it) }
+                subtitle.post { styleCard() }
+                subtitle.postDelayed({ styleCard() }, 380L)
+            }
             Log.d(TAG, "applySubtitle set text=$text")
         }.onFailure { Log.w(TAG, "applySubtitle failed", it) }
     }
