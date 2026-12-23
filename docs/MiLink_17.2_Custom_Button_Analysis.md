@@ -69,11 +69,11 @@ mMiRingCardSection.h(true)
 
 1. 在 `HeadSetsDetail` 完成 section 初始化和附着后，按实际子 View ID 搜索两张卡及其 section；不依赖 section 的混淆类名和字段名。
 2. 位置为“上方”时，显示 `mi_audio_ringing_view` 并隐藏 `audio_effect_view`；优先调用 `C6398d1.h(boolean)` 和 `j(int)`，状态统一为 UI 的 `0/1`。
-3. 位置为“下方”时，隐藏 MiRing 并显示 `audio_effect_view`；优先调用 `C6440x.m(boolean)` 和 `o(int)`。`o(-1)` 是原生隐藏协议，模块在没有自定义功能时直接隐藏两张卡。
+3. 位置为“下方”时，隐藏 MiRing 并显示 `audio_effect_view`；旧版 section 使用 `m(boolean)` / `o(int)`，18.2 使用 `l(boolean)` / `p(int)`。对应的原生状态方法负责更新详情页可见标志和高度，模块在没有自定义功能时传入 `-1` 隐藏卡片。
 4. 下方卡覆盖 `OnClickListener`，以 300 ms 节流执行 `CustomButtonHandler.onToggle(!isActive())`。同时 Hook 命名明确的 `HeadsetServiceController.setAudioEffect(CirculateServiceInfo, int)`，作为原生点击路径仍然触发时的命令级兜底。
 5. 标题 Hook 仅接受已确认的资源对：上方是 `circulate_headset_control_audio_find_earphone` / `...stop_find_earphone`，下方是 `circulate_headset_control_audio_effect_spatial` / `...audio_effect_off`。
 
-稳定性策略是“精确原生方法优先，View 回退第二”：若 `h/j/m/o` 因小版本混淆变化而不可用，仍按实际 ID 直接设置卡片可见性，并尝试 `SynergyView.setState(NORMAL/SUCCESS)` 和标题/副标题/图标更新。找不到目标 View 时只记录日志并跳过，不会更改设备类型。下方卡的直接点击监听以弱引用跟踪，并在 LibXposed 热重载前移除，避免旧 module classloader 被目标 View 保留。这个做法只影响目标详情页，不改 `HeadsetInfo.type`、设备能力表、ANC 分支或电池布局。
+稳定性策略是“精确原生方法优先，实际 View 兜底”：若原生 section 方法因小版本变化而不可用，按实际 ID 直接设置卡片可见性和详情页状态标志。刷新后的位置补应用负责更新标题、图标和点击路径；对缓存的上下槽位 View 另拦截 `View.setVisibility()`，防止异步原生渲染再次显示错误位置。当 View 和详情页标志已经符合目标位置时跳过重复 section 更新，避免刷新回调互相触发。找不到目标 View 时只记录日志并跳过，不会更改设备类型。下方卡的直接点击监听和槽位 View 都用弱引用跟踪，热重载时清理监听与引用。这个做法只影响目标详情页，不改 `HeadsetInfo.type`、设备能力表、ANC 分支或电池布局。
 
 如果未来要支持其他类型，优先新增同样受地址和类型限制的局部显示规则；不要把全局设备类型伪装成 `2` 或 `7`。实机验证时应记录 `HeadsetDeviceInfo.type`、两个控件的 `visibility`、标题替换日志、下方点击日志，以及 `setFindRing` / `setAudioEffect` 的状态。
 
@@ -239,3 +239,28 @@ C4737b0.m19889f0()
 6. 关闭面板后是否只注销 Ring callback，而没有发送自定义功能的关闭命令。
 
 这些检查能把“卡片显示”“标题替换”“点击转发”“状态回写”分开验证，避免其中一个环节成功时掩盖其他环节的版本不兼容。
+
+## 设备互联 18.2：下方自定义按钮不显示
+
+参考 APK：`设备互联_18.2.0.12.2608172246.apk`（版本 `18.2.0.12.2608172246`）。
+
+18.2 仍将下方位置放在 `audio_effect_card` / `audio_effect_view`，但负责它的 section 运行时类使用了不同的方法名。`HeadSetsDetail` 的字段 `B` 是下方卡片 section（类 `com.miui.circulateplus.world.headset.x`），其接口为：
+
+| 用途 | 18.2 方法 | 行为 |
+|---|---|---|
+| 显示/隐藏控件 | `l(boolean)` | 同时设置卡片和 `SynergyView` 的可见性。 |
+| 设置状态 | `p(int)` | `-1` 隐藏并清除 `audioEffectVisible`；`0/1` 显示卡片、更新该标志并投递面板高度刷新。 |
+
+旧版记录中的 `m(boolean)` / `o(int)` 在 18.2 的这个 section 上不存在。仅直接设置 View 可见性虽然会改子 View，却不会经过原生状态方法更新详情页 `audioEffectVisible` 标志和面板高度。
+
+18.2.0 的分析确认了 section 状态方法，但只在详情刷新后重套位置仍不够。18.2.5 的额外渲染回调可以再次改写可见性，详见下一节。`A()` 在 18.2 返回尺寸，`W()` 才应用面板高度，服务状态刷新入口为 `a0()`；旧版 `A()` 是服务状态刷新入口，不能作为高度刷新调用。
+
+## 设备互联 18.2.5：刷新后位置再次被覆盖
+
+参考 APK：`设备互联_18.2.5.0.2611242004.apk`（用户当前安装版本）。
+
+上下控件仍分别是 `mi_audio_ring_card` / `mi_audio_ringing_view` 和 `audio_effect_card` / `audio_effect_view`。下方 section 仍是 `HeadSetsDetail.c`（类 `x`），`l(boolean)` 设置卡片和控件可见性，`p(int)` 设置 `audioEffectVisible`、更新卡片状态并触发 section 高度刷新。`setMiAudioEffectVisible(boolean)` 写的是另一个 `miAudioEffectVisible` 标志，不代表下方 `audio_effect_view`。
+
+上方 section 在此版变成 `MiRingCardSection`。`HeadSetsDetail.a0()` 调用 `MiRingCardSection.y(int)` 刷新响铃卡，并直接把返回值写入 `miRingVisible`；若调用线程不是主线程，`y()` 会把渲染工作投递到主线程。随后详情页用 `W()` 根据可见性标志计算高度。只在 `a0()` 返回后改一次 View 和标志，仍可能被后续 section 渲染重新显示上方卡片；下方 section 的原生刷新也可能重新写它自己的标志。
+
+修复按具体 View 实例控制这四个槽位：拦截 Android 稳定的 `View.setVisibility(int)`，将上/下卡片和控件锁定为用户选择的位置；在详情页计算高度前同步 `miRingVisible` 和 `audioEffectVisible`。section 的 `h/l/m/o/p` 混淆方法只用于尽量走原生状态路径，不再决定最终可见性。该方式跨版本复用稳定资源 ID 和 Android View API，不依赖 section 类名或混淆方法名；若旧版缺少 `W()`，仍由布局刷新路径更新尺寸。

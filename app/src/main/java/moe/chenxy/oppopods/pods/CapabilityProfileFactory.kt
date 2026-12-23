@@ -55,6 +55,7 @@ object CapabilityProfileFactory {
             ancIndexToName = caps.ancIndexToName,
             isLegacyAnc = caps.isLegacyAnc,
             modelId = caps.modelId,
+            gestures = caps.gestures,
         )
     }
 

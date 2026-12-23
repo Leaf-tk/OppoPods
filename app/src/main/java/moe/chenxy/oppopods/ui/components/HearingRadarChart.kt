@@ -46,12 +46,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.chenxy.oppopods.R
 import moe.chenxy.oppopods.pods.HearingPoint
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.cos
@@ -340,7 +343,7 @@ fun HearingRadarChart(
                 LegendItem(color = enhancedColor, label = stringResource(R.string.hearing_radar_enhance))
                 Spacer(Modifier.width(3.dp))
                 Icon(
-                    imageVector = MiuixIcons.Info,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
                     contentDescription = stringResource(R.string.hearing_radar_enhance_tips),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(13.dp),
@@ -349,23 +352,24 @@ fun HearingRadarChart(
         }
     }
 
-    if (showInfoDialog) {
-        OverlayDialog(
-            show = showInfoDialog,
-            onDismissRequest = { showInfoDialog = false },
-            title = stringResource(R.string.hearing_radar_enhance),
-            summary = stringResource(R.string.hearing_radar_enhance_tips),
+    GlassDialog(
+        show = showInfoDialog,
+        backdrop = LocalPageBackdrop.current,
+        onDismissRequest = { showInfoDialog = false },
+        title = stringResource(R.string.hearing_radar_enhance),
+        summary = stringResource(R.string.hearing_radar_enhance_tips),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
+            GlassDialogButton(
+                onClick = { showInfoDialog = false },
+                role = GlassDialogButtonRole.Primary,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                TextButton(
-                    text = stringResource(R.string.confirm),
-                    onClick = { showInfoDialog = false },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
             }
         }
     }

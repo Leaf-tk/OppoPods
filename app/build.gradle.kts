@@ -17,13 +17,14 @@ apksign {
 android {
     namespace = "moe.chenxy.oppopods"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "moe.chenxy.oppopods"
         minSdk = 35
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.6.1"
+        versionCode = 21
+        versionName = "1.6.2"
 
         ndk {
             // Filament 是纯 native 引擎（libfilament-jni / libgltfio-jni /
@@ -103,9 +104,14 @@ dependencies {
     // MIUIX
     implementation(libs.miuix)
     implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
+    implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.blur)
+    implementation(libs.miuix.glass)
     implementation(libs.miuix.nav)
+
+    // 手势引导 Lottie 动画
+    implementation(libs.lottie.compose)
+    runtimeOnly(libs.jsr305)
 
     // 官方素材里的 3D 模型用 Filament（欢律同款引擎）渲染
     implementation(libs.filament)

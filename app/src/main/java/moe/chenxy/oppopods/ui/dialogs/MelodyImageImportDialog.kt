@@ -41,13 +41,14 @@ import kotlinx.coroutines.withContext
 import moe.chenxy.oppopods.R
 import moe.chenxy.oppopods.pods.PodImageSlot
 import moe.chenxy.oppopods.pods.PodImageStore
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import moe.chenxy.oppopods.utils.MelodyImageCandidate
 import moe.chenxy.oppopods.utils.RootManager
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -86,9 +87,10 @@ internal fun MelodyImageImportDialog(
         loading = false
     }
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.import_melody_images),
         show = show,
+        backdrop = LocalPageBackdrop.current,
         onDismissRequest = onDismissRequest,
     ) {
         Text(
@@ -147,16 +149,18 @@ internal fun MelodyImageImportDialog(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = onDismissRequest,
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = stringResource(R.string.import_melody_images_action),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 enabled = selected != null && !importing,
+                role = GlassDialogButtonRole.Primary,
                 onClick = {
-                    val candidate = selected ?: return@TextButton
+                    val candidate = selected ?: return@GlassDialogButton
                     importing = true
                     failed = false
                     scope.launch {
@@ -186,8 +190,12 @@ internal fun MelodyImageImportDialog(
                     }
                 },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+            ) {
+                Text(
+                    text = stringResource(R.string.import_melody_images_action),
+                    style = MiuixTheme.textStyles.button,
+                )
+            }
         }
     }
 }

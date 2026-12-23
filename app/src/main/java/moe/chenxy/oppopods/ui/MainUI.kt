@@ -94,23 +94,28 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import moe.chenxy.oppopods.pods.GestureAssignment
+import moe.chenxy.oppopods.pods.GestureProtocol
+import moe.chenxy.oppopods.pods.GestureRow
 import moe.chenxy.oppopods.ui.components.DisabledContent
+import moe.chenxy.oppopods.ui.components.LocalBlurEnabled
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import moe.chenxy.oppopods.ui.components.PrimaryPageScaffold
 import moe.chenxy.oppopods.ui.components.SecondaryPageScaffold
+import moe.chenxy.oppopods.ui.components.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import androidx.compose.runtime.CompositionLocalProvider
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlinx.serialization.json.Json
@@ -130,6 +135,7 @@ sealed interface Screen : NavKey {
     @Serializable data object Equalizer : Screen
     @Serializable data object FitTest : Screen
     @Serializable data object Hearing : Screen
+    @Serializable data object GestureControl : Screen
     @Serializable data object Debug : Screen
     @Serializable data object DebugLog : Screen
     /** 设备选择页：从首页顶栏的「+」进入，也可以从「立刻连接」跳转。 */
@@ -314,6 +320,8 @@ fun MainUI(
     val appAncVariant by appController.ancVariant.collectAsState()
     val appDeviceColor by appController.deviceColor.collectAsState()
     val appCalibration by appController.calibration.state.collectAsState()
+    val appGestureAssignments by appController.gestureAssignments.collectAsState()
+    val appGestureCycles by appController.gestureCycles.collectAsState()
 
     val hookAncVariant = remember { mutableIntStateOf(-1) }
     val hookDeviceColor = remember {
@@ -322,6 +330,8 @@ fun MainUI(
         )
     }
     val hookCalibration = remember { mutableStateOf(CalibrationState()) }
+    val hookGestureAssignments = remember { mutableStateOf<List<GestureAssignment>?>(null) }
+    val hookGestureCycles = remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
 
     val isStandaloneConnected = appConnState == AppRfcommController.ConnectionState.CONNECTED
     val isConnecting = appConnState == AppRfcommController.ConnectionState.CONNECTING
@@ -368,6 +378,8 @@ fun MainUI(
         hookDeviceColor.value ?: DeviceAppearanceStore.getColor(context, lastDeviceAddress.value, activeProfile.value.id)
     }
     val displayCalibration = if (isStandaloneConnected) appCalibration else hookCalibration.value
+    val displayGestureAssignments = if (isStandaloneConnected) appGestureAssignments else hookGestureAssignments.value
+    val displayGestureCycles = if (isStandaloneConnected) appGestureCycles else hookGestureCycles.value
 
     LaunchedEffect(appDeviceColor) {
         val color = appDeviceColor ?: return@LaunchedEffect
@@ -490,6 +502,19 @@ fun MainUI(
                             ?.let { hookCalibration.value = it }
                     }
 
+                    OppoPodsAction.ACTION_PODS_GESTURE_REPORT -> {
+                        val packet = p1.getByteArrayExtra("packet") ?: return
+                        when (val report = GestureProtocol.parse(packet)) {
+                            is GestureProtocol.Report.Functions -> {
+                                hookGestureAssignments.value = report.assignments
+                            }
+                            is GestureProtocol.Report.Cycle -> {
+                                hookGestureCycles.value = hookGestureCycles.value + (report.type to report.mask)
+                            }
+                            null -> Unit
+                        }
+                    }
+
                     OppoPodsAction.ACTION_PODS_BATTERY_CHANGED -> {
                         p1.batteryStatusCompat()?.let {
                             batteryParams.value = it
@@ -608,6 +633,8 @@ fun MainUI(
                         hookAncVariant.value = -1
                         // 保留 hookDeviceColor，断连时继续显示最近配色的素材
                         hookCalibration.value = CalibrationState()
+                        hookGestureAssignments.value = null
+                        hookGestureCycles.value = emptyMap()
                         if (p0 is MainActivity) {
                             p0.finish()
                         }
@@ -630,6 +657,7 @@ fun MainUI(
             addAction(OppoPodsAction.ACTION_PODS_ANC_VARIANT_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_COLOR_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_CALIBRATION_STATE)
+            addAction(OppoPodsAction.ACTION_PODS_GESTURE_REPORT)
             addAction(OppoPodsAction.ACTION_PODS_BATTERY_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_GAME_MODE_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_EQ_PRESET_CHANGED)
@@ -1069,17 +1097,79 @@ fun MainUI(
         }
     }
 
-    // Each entry owns its Scaffold + top bar, so page transitions carry the whole page.
-    NavDisplay(
-        backStack = backStack,
-        onBack = {
-            if (backStack.size > 1) {
-                backStack.removeLast()
-            } else {
-                (context as? Activity)?.finish()
-            }
-        },
-    ) {
+    fun queryGestures() {
+        if (isStandaloneConnected) {
+            appController.queryGestures()
+            return
+        }
+        if (!hookConnected.value) return
+        context.sendBroadcast(Intent(OppoPodsAction.ACTION_GESTURE_COMMAND).apply {
+            setPackage("com.android.bluetooth")
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            putExtra("address", lastDeviceAddress.value.orEmpty())
+            putExtra("command", "query")
+        })
+    }
+
+    fun setGestureFunction(row: GestureRow, side: Int, function: Int) {
+        if (isStandaloneConnected) {
+            appController.setGestureFunction(row, side, function)
+            return
+        }
+        if (!hookConnected.value) return
+        context.sendBroadcast(Intent(OppoPodsAction.ACTION_GESTURE_COMMAND).apply {
+            setPackage("com.android.bluetooth")
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            putExtra("address", lastDeviceAddress.value.orEmpty())
+            putExtra("command", "function")
+            putExtra("side", side)
+            putExtra("action", row.action)
+            putExtra("call", row.isCall)
+            putExtra("function", function)
+        })
+    }
+
+    fun setGestureCycle(side: Int, mask: Int) {
+        if (isStandaloneConnected) {
+            appController.setGestureCycle(side, mask)
+            return
+        }
+        if (!hookConnected.value) return
+        context.sendBroadcast(Intent(OppoPodsAction.ACTION_GESTURE_COMMAND).apply {
+            setPackage("com.android.bluetooth")
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            putExtra("address", lastDeviceAddress.value.orEmpty())
+            putExtra("command", "cycle")
+            putExtra("side", side)
+            putExtra("mask", mask)
+        })
+    }
+
+    // 根 Scaffold 持有全局弹窗宿主，pageBackdrop 只包 NavDisplay 内容，避免浮层自采样。
+    val pageBackdrop = rememberBlurBackdrop(themeConfig.value.blurEnabled)
+    val isMultiWindow = (context as? Activity)?.isInMultiWindowMode == true
+    val cornerClipRadius = if (isMultiWindow) 0.dp else rememberNavSystemCornerRadius()
+    Scaffold {
+        CompositionLocalProvider(
+            LocalPageBackdrop provides pageBackdrop,
+            LocalBlurEnabled provides themeConfig.value.blurEnabled,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+            ) {
+                NavDisplay(
+                    backStack = backStack,
+                    effects = NavDisplayEffects(cornerClipRadius = cornerClipRadius),
+                    onBack = {
+                        if (backStack.size > 1) {
+                            backStack.removeLast()
+                        } else {
+                            (context as? Activity)?.finish()
+                        }
+                    },
+                ) {
         entry<Screen.Home> {
             val homeTitle = mainTitle.value
                 .ifEmpty { lastDeviceName.value.orEmpty() }
@@ -1115,21 +1205,25 @@ fun MainUI(
                         extraBottomPadding = extraBottom,
                         navigationIcon = {
                             // 顶栏左侧「+」：随时可以重新挑一台耳机。
-                            IconButton(onClick = { backStack.add(Screen.DevicePicker) }) {
+                            GlassIconButton(onClick = { backStack.add(Screen.DevicePicker) }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Add,
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
                                     contentDescription = stringResource(R.string.add_device),
+                                    tint = MiuixTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(28.dp),
                                 )
                             }
                         },
                         actions = {
                             if (canShowDetailPage) {
-                                IconButton(onClick = { refreshStatus() }) {
+                                GlassIconButton(onClick = { refreshStatus() }) {
                                     Icon(
-                                        imageVector = MiuixIcons.Refresh,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                                         contentDescription = stringResource(R.string.refresh),
+                                        tint = MiuixTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(28.dp),
                                     )
-                            }
+                                }
                             }
                         },
                     ) { padding, behavior ->
@@ -1235,6 +1329,8 @@ fun MainUI(
                                 hearingName = displayCalibration.currentName,
                                 onOpenFitTest = { showFitTestSheet = true },
                                 onOpenHearing = { backStack.add(Screen.Hearing) },
+                                gesturesVisible = activeProfile.value.gestures.rows.isNotEmpty(),
+                                onOpenGestures = { backStack.add(Screen.GestureControl) },
                                 autoPlayPauseVisible = activeProfile.value.autoPlayPauseVisible,
                                 autoPlayPause = displayAutoPlayPause,
                                 onAutoPlayPauseChange = { setAutoPlayPause(it) },
@@ -1503,6 +1599,27 @@ fun MainUI(
                 )
             }
         }
+        entry<Screen.GestureControl> {
+            SecondaryPageScaffold(
+                title = stringResource(R.string.gesture_title),
+                onBack = { backStack.removeLast() },
+            ) { padding, _ ->
+                GestureControlPage(
+                    contentPadding = padding,
+                    connected = canShowDetailPage,
+                    capability = activeProfile.value.gestures,
+                    assignments = displayGestureAssignments,
+                    cycles = displayGestureCycles,
+                    onQuery = { queryGestures() },
+                    onSetFunction = { row, side, function ->
+                        setGestureFunction(row, side, function)
+                    },
+                    onSetCycle = { side, mask ->
+                        setGestureCycle(side, mask)
+                    },
+                )
+            }
+        }
         entry<Screen.Profiles> {
             SecondaryPageScaffold(
                 title = stringResource(R.string.device_profiles),
@@ -1666,6 +1783,9 @@ fun MainUI(
                     contentPadding = padding,
                     onClear = { BtLogStore.clear() }
                 )
+            }
+        }
+                }
             }
         }
     }

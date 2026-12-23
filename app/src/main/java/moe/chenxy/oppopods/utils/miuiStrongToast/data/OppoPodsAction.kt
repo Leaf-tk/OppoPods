@@ -55,6 +55,11 @@ object OppoPodsAction {
     // 贴合度 / 黄金听感状态快照（com.android.bluetooth → App），JSON 见 EXTRA_CALIBRATION_JSON
     const val ACTION_PODS_CALIBRATION_STATE = "chen.action.oppopods.pods_calibration_state"
 
+    // 手势自定义命令（App → com.android.bluetooth）
+    const val ACTION_GESTURE_COMMAND = "chen.action.oppopods.gesture_command"
+    // 手势设置回报（com.android.bluetooth → App）
+    const val ACTION_PODS_GESTURE_REPORT = "chen.action.oppopods.gesture_report"
+
     const val EXTRA_PROFILE_JSON = "profile_json"
     const val EXTRA_EQ_ENTRIES_JSON = "eq_entries_json"
     const val EXTRA_ALLOW_RFCOMM_RECONNECT = "allow_rfcomm_reconnect"

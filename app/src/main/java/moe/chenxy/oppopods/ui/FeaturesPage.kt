@@ -10,13 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import moe.chenxy.oppopods.R
-import moe.chenxy.oppopods.pods.AncOption
 import moe.chenxy.oppopods.pods.SpatialAudioMode
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -43,6 +42,8 @@ fun FeaturesPage(
     hearingName: String = "",
     onOpenFitTest: () -> Unit = {},
     onOpenHearing: () -> Unit = {},
+    gesturesVisible: Boolean = false,
+    onOpenGestures: () -> Unit = {},
     autoPlayPauseVisible: Boolean = false,
     autoPlayPause: Boolean = false,
     onAutoPlayPauseChange: (Boolean) -> Unit = {},
@@ -68,12 +69,14 @@ fun FeaturesPage(
         .takeIf { it >= 0 }
         ?: 0
 
+    val pageBackdrop = LocalPageBackdrop.current
     LazyColumn(
         modifier = modifier.fillMaxSize().scrollEndHaptic(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 12.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
+        overscrollEffect = null,
     ) {
         item {
             androidx.compose.animation.AnimatedVisibility(
@@ -106,10 +109,11 @@ fun FeaturesPage(
                                 )
                             }
                             if (spatialAudioVisible) {
-                                OverlayDropdownPreference(
+                                GlassDropdownPreference(
                                     title = stringResource(R.string.spatial_audio),
                                     items = spatialAudioOptions,
                                     selectedIndex = spatialAudioSelectedIndex,
+                                    backdrop = pageBackdrop,
                                     onSelectedIndexChange = {
                                         onSpatialAudioModeChange(spatialAudioModes[it])
                                     },
@@ -131,7 +135,7 @@ fun FeaturesPage(
 
         item {
             androidx.compose.animation.AnimatedVisibility(
-                visible = fitDetectionVisible || hearingEnhancementVisible || autoPlayPauseVisible,
+                visible = fitDetectionVisible || hearingEnhancementVisible || autoPlayPauseVisible || gesturesVisible,
                 enter = androidx.compose.animation.expandVertically() +
                         androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.shrinkVertically() +
@@ -145,6 +149,13 @@ fun FeaturesPage(
                             .padding(bottom = 12.dp)
                     ) {
                         Column {
+                            if (gesturesVisible) {
+                                ArrowPreference(
+                                    title = stringResource(R.string.gesture_title),
+                                    summary = stringResource(R.string.gesture_summary),
+                                    onClick = onOpenGestures,
+                                )
+                            }
                             if (fitDetectionVisible) {
                                 ArrowPreference(
                                     title = stringResource(R.string.fit_detection),

@@ -70,9 +70,15 @@ import kotlin.math.roundToInt
 import moe.chenxy.oppopods.R
 import moe.chenxy.oppopods.pods.CalibrationState
 import moe.chenxy.oppopods.pods.HearingProfile
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import moe.chenxy.oppopods.ui.components.HearingAnalysisResult
 import moe.chenxy.oppopods.ui.components.HearingRadarChart
 import moe.chenxy.oppopods.ui.components.HearingRadarData
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import moe.chenxy.oppopods.ui.components.calculateHearingAnalysis
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -84,16 +90,20 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -133,6 +143,10 @@ fun HearingPage(
 ) {
     var showWizardSheet by remember { mutableStateOf(false) }
     var viewingProfile by remember { mutableStateOf<HearingProfile?>(null) }
+    var retainedViewingProfile by remember { mutableStateOf<HearingProfile?>(null) }
+    LaunchedEffect(viewingProfile) {
+        if (viewingProfile != null) retainedViewingProfile = viewingProfile
+    }
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
 
     LaunchedEffect(state.stage) {
@@ -159,6 +173,7 @@ fun HearingPage(
                 end = contentPadding.calculateEndPadding(LayoutDirection.Ltr),
                 bottom = contentPadding.calculateBottomPadding() + 88.dp,
             ),
+            overscrollEffect = null,
         ) {
             item {
                 Text(
@@ -308,47 +323,47 @@ fun HearingPage(
         }
     }
 
-    // 全屏高度测听向导
-    if (showWizardSheet) {
-        HearingWizardSheet(
-            show = showWizardSheet,
-            state = state,
-            requiresEarScan = requiresEarScan,
-            onDismissRequest = {
-                if (state.isBusy) {
-                    onCancel()
-                }
-                showWizardSheet = false
-            },
-            onStart = onStart,
-            onAnswer = onAnswer,
-            onLevel = onLevel,
-            onNext = onNext,
-            onPrevious = onPrevious,
-            onSave = onSave,
-            onCancel = onCancel,
-            onPreview = onPreview,
-        )
-    }
+    // 全屏高度测听向导（常驻组合以保证退场动画完整）
+    HearingWizardSheet(
+        show = showWizardSheet,
+        state = state,
+        requiresEarScan = requiresEarScan,
+        onDismissRequest = {
+            if (state.isBusy) {
+                onCancel()
+            }
+            showWizardSheet = false
+        },
+        onStart = onStart,
+        onAnswer = onAnswer,
+        onLevel = onLevel,
+        onNext = onNext,
+        onPrevious = onPrevious,
+        onSave = onSave,
+        onCancel = onCancel,
+        onPreview = onPreview,
+    )
 
-    // 历史方案详情弹层
-    viewingProfile?.let { profile ->
-        val isCurrent = (state.hearingEnabled == true && state.currentUid == profile.uid)
+    // 历史方案详情弹层（保留上次对象以保证退场动画完整）
+    val activeProfileForSheet = viewingProfile ?: retainedViewingProfile
+    if (activeProfileForSheet != null) {
+        val isCurrent = (state.hearingEnabled == true && state.currentUid == activeProfileForSheet.uid)
         HearingDetailSheet(
-            profile = profile,
+            show = viewingProfile != null,
+            profile = activeProfileForSheet,
             isCurrent = isCurrent,
             onDismissRequest = { viewingProfile = null },
             onApply = {
-                onSelectProfile(profile)
+                onSelectProfile(activeProfileForSheet)
                 viewingProfile = null
             },
             onDelete = {
-                onDeleteProfile(profile)
+                onDeleteProfile(activeProfileForSheet)
                 viewingProfile = null
             },
             onRename = { newName ->
-                onRenameProfile(profile, newName)
-                viewingProfile = profile.copy(name = newName)
+                onRenameProfile(activeProfileForSheet, newName)
+                viewingProfile = activeProfileForSheet.copy(name = newName)
             },
             onPreview = onPreview,
         )
@@ -438,30 +453,35 @@ private fun HearingWizardSheet(
 
     val configuration = LocalConfiguration.current
     val screenHeight = configuration.screenHeightDp.dp
+    val pageBackdrop = LocalPageBackdrop.current
 
-    OverlayBottomSheet(
+    GlassBottomSheet(
         show = show,
+        backdrop = pageBackdrop,
         insideMargin = DpSize(0.dp, 0.dp),
         onDismissRequest = onDismissRequest,
         startAction = {
-            IconButton(
+            GlassIconButton(
                 onClick = onDismissRequest,
                 modifier = Modifier.padding(start = 12.dp),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.cancel),
+                    tint = MiuixTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },
         title = if (state.stage == CalibrationState.STAGE_IDLE || state.stage == CalibrationState.MODE_NONE) {
             stringResource(R.string.hearing_title)
         } else null,
-    ) {
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(screenHeight)
+                .padding(innerPadding)
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -522,33 +542,35 @@ private fun HearingWizardSheet(
         }
     }
 
-    if (showConfirmDialog) {
-        OverlayDialog(
-            show = showConfirmDialog,
-            onDismissRequest = { showConfirmDialog = false },
-            title = stringResource(R.string.hearing_finish_confirm_title),
-            summary = stringResource(R.string.hearing_finish_confirm_message),
+    GlassDialog(
+        show = showConfirmDialog,
+        backdrop = pageBackdrop,
+        onDismissRequest = { showConfirmDialog = false },
+        title = stringResource(R.string.hearing_finish_confirm_title),
+        summary = stringResource(R.string.hearing_finish_confirm_message),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            GlassDialogButton(
+                onClick = { showConfirmDialog = false },
+                role = GlassDialogButtonRole.Normal,
+                modifier = Modifier.weight(1f),
             ) {
-                TextButton(
-                    text = stringResource(R.string.cancel),
-                    onClick = { showConfirmDialog = false },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = stringResource(R.string.confirm),
-                    onClick = {
-                        showConfirmDialog = false
-                        onNext()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                onClick = {
+                    showConfirmDialog = false
+                    onNext()
+                },
+                role = GlassDialogButtonRole.Primary,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
             }
         }
     }
@@ -664,7 +686,7 @@ private fun PrepareWizardView(
 
         Spacer(Modifier.height(24.dp))
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (hasEarScan) {
                     HearingStepRowItem(
@@ -1084,7 +1106,8 @@ private fun HearingResultSheetContent(
         )
     }
     var showRenameDialog by remember { mutableStateOf(false) }
-    var editingName by remember { mutableStateOf(currentName) }
+    val editingNameState = rememberTextFieldState(currentName)
+    val pageBackdrop = LocalPageBackdrop.current
 
     var auditionMode by remember { mutableStateOf(AuditionMode.NONE) }
     val context = LocalContext.current
@@ -1128,7 +1151,7 @@ private fun HearingResultSheetContent(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .clickable {
-                    editingName = currentName
+                    editingNameState.setTextAndPlaceCursorAtEnd(currentName)
                     showRenameDialog = true
                 }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1141,7 +1164,7 @@ private fun HearingResultSheetContent(
             )
             Spacer(Modifier.width(6.dp))
             Icon(
-                imageVector = MiuixIcons.Edit,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
                 contentDescription = stringResource(R.string.hearing_rename),
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
@@ -1199,40 +1222,44 @@ private fun HearingResultSheetContent(
         Spacer(Modifier.height(10.dp))
     }
 
-    if (showRenameDialog) {
-        OverlayDialog(
-            show = showRenameDialog,
-            onDismissRequest = { showRenameDialog = false },
-            title = stringResource(R.string.hearing_rename),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                TextField(
-                    value = editingName,
-                    onValueChange = { if (it.length <= 20) editingName = it },
-                    label = stringResource(R.string.hearing_name),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    GlassDialog(
+        show = showRenameDialog,
+        backdrop = pageBackdrop,
+        onDismissRequest = { showRenameDialog = false },
+        title = stringResource(R.string.hearing_rename),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            GlassTextField(
+                state = editingNameState,
+                inputTransformation = InputTransformation.maxLength(20),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                label = stringResource(R.string.hearing_name),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassDialogButton(
+                    onClick = { showRenameDialog = false },
+                    role = GlassDialogButtonRole.Normal,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    TextButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = { showRenameDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = stringResource(R.string.confirm),
-                        onClick = {
-                            if (editingName.isNotBlank()) {
-                                currentName = editingName.trim()
-                                showRenameDialog = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
+                    Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+                }
+                GlassDialogButton(
+                    onClick = {
+                        val trimmed = editingNameState.text.toString().trim()
+                        if (trimmed.isNotBlank()) {
+                            currentName = trimmed
+                            showRenameDialog = false
+                        }
+                    },
+                    role = GlassDialogButtonRole.Primary,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
                 }
             }
         }
@@ -1242,6 +1269,7 @@ private fun HearingResultSheetContent(
 /** 查看已保存历史方案详情的 OverlayBottomSheet */
 @Composable
 private fun HearingDetailSheet(
+    show: Boolean,
     profile: HearingProfile,
     isCurrent: Boolean,
     onDismissRequest: () -> Unit,
@@ -1250,6 +1278,7 @@ private fun HearingDetailSheet(
     onRename: (String) -> Unit,
     onPreview: (Boolean) -> Unit,
 ) {
+    val pageBackdrop = LocalPageBackdrop.current
     val radarData = remember(profile.levels) {
         HearingRadarData.fromLevels(profile.levels)
     }
@@ -1264,58 +1293,67 @@ private fun HearingDetailSheet(
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf(profile.name) }
+    val newNameState = rememberTextFieldState(profile.name)
 
-    DisposableEffect(Unit) {
-        try {
-            mediaPlayer = MediaPlayer.create(context, R.raw.hearing_enhancement_audition)?.apply {
-                isLooping = true
-            }
-        } catch (_: Exception) {}
+    DisposableEffect(show) {
+        if (show) {
+            try {
+                mediaPlayer = MediaPlayer.create(context, R.raw.hearing_enhancement_audition)?.apply {
+                    isLooping = true
+                }
+            } catch (_: Exception) {}
+        }
 
         onDispose {
             try {
                 mediaPlayer?.stop()
                 mediaPlayer?.release()
             } catch (_: Exception) {}
-            onPreview(false)
+            mediaPlayer = null
+            if (show) onPreview(false)
         }
     }
 
     val configuration = LocalConfiguration.current
     val screenHeight = configuration.screenHeightDp.dp
 
-    OverlayBottomSheet(
-        show = true,
+    GlassBottomSheet(
+        show = show,
+        backdrop = pageBackdrop,
         insideMargin = DpSize(0.dp, 0.dp),
         onDismissRequest = onDismissRequest,
         startAction = {
-            IconButton(
+            GlassIconButton(
                 onClick = onDismissRequest,
                 modifier = Modifier.padding(start = 12.dp),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.cancel),
+                    tint = MiuixTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },
         endAction = {
             Box(modifier = Modifier.padding(end = 12.dp)) {
-                IconButton(onClick = { showMenu = !showMenu }) {
+                GlassIconButton(onClick = { showMenu = !showMenu }) {
                     Icon(
-                        imageVector = MiuixIcons.More,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
                         contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
         },
         title = "记录 ${profile.localIndex}",
-    ) {
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(screenHeight)
+                .padding(innerPadding)
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1390,119 +1428,130 @@ private fun HearingDetailSheet(
         }
     }
 
-    if (showMenu) {
-        OverlayDialog(
-            show = showMenu,
-            onDismissRequest = { showMenu = false },
-            title = profile.name,
+    GlassDialog(
+        show = showMenu,
+        backdrop = pageBackdrop,
+        onDismissRequest = { showMenu = false },
+        title = profile.name,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            GlassDialogButton(
+                onClick = {
+                    showMenu = false
+                    newNameState.setTextAndPlaceCursorAtEnd(profile.name)
+                    showRenameDialog = true
+                },
+                role = GlassDialogButtonRole.Normal,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = stringResource(R.string.hearing_rename), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                onClick = {
+                    showMenu = false
+                    showDeleteDialog = true
+                },
+                role = GlassDialogButtonRole.Destructive,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = stringResource(R.string.hearing_delete), style = MiuixTheme.textStyles.button)
+            }
+        }
+    }
+
+    GlassDialog(
+        show = showRenameDialog,
+        backdrop = pageBackdrop,
+        onDismissRequest = { showRenameDialog = false },
+        title = stringResource(R.string.hearing_rename),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            GlassTextField(
+                state = newNameState,
+                inputTransformation = InputTransformation.maxLength(20),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                label = stringResource(R.string.hearing_name),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassDialogButton(
+                    onClick = { showRenameDialog = false },
+                    role = GlassDialogButtonRole.Normal,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+                }
+                GlassDialogButton(
+                    onClick = {
+                        val trimmed = newNameState.text.toString().trim()
+                        if (trimmed.isNotBlank()) {
+                            onRename(trimmed)
+                            showRenameDialog = false
+                        }
+                    },
+                    role = GlassDialogButtonRole.Primary,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+                }
+            }
+        }
+    }
+
+    GlassDialog(
+        show = showDeleteDialog,
+        backdrop = pageBackdrop,
+        onDismissRequest = { showDeleteDialog = false },
+        title = stringResource(R.string.hearing_delete),
+        summary = if (isCurrent) stringResource(R.string.hearing_delete_in_use_warning)
+        else stringResource(R.string.hearing_delete_confirm),
+    ) {
+        if (isCurrent) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) {
+                GlassDialogButton(
+                    onClick = { showDeleteDialog = false },
+                    role = GlassDialogButtonRole.Normal,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+                }
+            }
+        } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
-                    text = stringResource(R.string.hearing_rename),
-                    onClick = {
-                        showMenu = false
-                        newName = profile.name
-                        showRenameDialog = true
-                    },
+                GlassDialogButton(
+                    onClick = { showDeleteDialog = false },
+                    role = GlassDialogButtonRole.Normal,
                     modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = stringResource(R.string.hearing_delete),
+                ) {
+                    Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+                }
+                GlassDialogButton(
                     onClick = {
-                        showMenu = false
-                        showDeleteDialog = true
+                        showDeleteDialog = false
+                        onDelete()
                     },
+                    role = GlassDialogButtonRole.Destructive,
                     modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-
-    if (showRenameDialog) {
-        OverlayDialog(
-            show = showRenameDialog,
-            onDismissRequest = { showRenameDialog = false },
-            title = stringResource(R.string.hearing_rename),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                TextField(
-                    value = newName,
-                    onValueChange = { if (it.length <= 20) newName = it },
-                    label = stringResource(R.string.hearing_name),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TextButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = { showRenameDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = stringResource(R.string.confirm),
-                        onClick = {
-                            if (newName.isNotBlank()) {
-                                onRename(newName.trim())
-                                showRenameDialog = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
-            }
-        }
-    }
-
-    if (showDeleteDialog) {
-        OverlayDialog(
-            show = showDeleteDialog,
-            onDismissRequest = { showDeleteDialog = false },
-            title = stringResource(R.string.hearing_delete),
-            summary = if (isCurrent) stringResource(R.string.hearing_delete_in_use_warning)
-            else stringResource(R.string.hearing_delete_confirm),
-        ) {
-            if (isCurrent) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                ) {
-                    TextButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = { showDeleteDialog = false },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TextButton(
-                        text = stringResource(R.string.cancel),
-                        onClick = { showDeleteDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = stringResource(R.string.confirm),
-                        onClick = {
-                            showDeleteDialog = false
-                            onDelete()
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
+                    Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
                 }
             }
         }
@@ -1544,7 +1593,7 @@ private fun AuditionSection(
     onToggleAfter: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -1562,7 +1611,10 @@ private fun AuditionSection(
                     )
                     IconButton(onClick = onToggleBefore) {
                         Icon(
-                            imageVector = if (currentMode == AuditionMode.BEFORE) MiuixIcons.Pause else MiuixIcons.Play,
+                            painter = rememberSymbolPainter(
+                                if (currentMode == AuditionMode.BEFORE) MiuixIcons.Symbol.Pause
+                                else MiuixIcons.Symbol.Play
+                            ),
                             contentDescription = stringResource(R.string.hearing_audition_before),
                             tint = MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp),
@@ -1594,7 +1646,10 @@ private fun AuditionSection(
                     )
                     IconButton(onClick = onToggleAfter) {
                         Icon(
-                            imageVector = if (currentMode == AuditionMode.AFTER) MiuixIcons.Pause else MiuixIcons.Play,
+                            painter = rememberSymbolPainter(
+                                if (currentMode == AuditionMode.AFTER) MiuixIcons.Symbol.Pause
+                                else MiuixIcons.Symbol.Play
+                            ),
                             contentDescription = stringResource(R.string.hearing_audition_after),
                             tint = MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp),

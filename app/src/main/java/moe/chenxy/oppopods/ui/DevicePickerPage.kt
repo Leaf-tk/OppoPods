@@ -36,14 +36,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import moe.chenxy.oppopods.R
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -82,7 +88,8 @@ fun DevicePickerPage(
     ) { granted -> hasPermission = granted }
 
     var showMacDialog by remember { mutableStateOf(false) }
-    var macInput by remember { mutableStateOf("") }
+    val macInputState = rememberTextFieldState("")
+    val pageBackdrop = LocalPageBackdrop.current
 
     LaunchedEffect(Unit) {
         if (!hasPermission) {
@@ -133,6 +140,7 @@ fun DevicePickerPage(
             ),
         // 只吃顶部 inset；底部由末尾 Spacer 统一兜住。
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
+        overscrollEffect = null,
     ) {
         // 首个 item 是 Card，按规范补 12dp 顶距（顶栏已经吃掉系统 inset）。
         item { Spacer(Modifier.height(12.dp)) }
@@ -199,32 +207,40 @@ fun DevicePickerPage(
         }
     }
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.input_mac_title),
         show = showMacDialog,
+        backdrop = pageBackdrop,
         onDismissRequest = { showMacDialog = false },
     ) {
-        TextField(
-            value = macInput,
-            onValueChange = { macInput = it.uppercase() },
+        GlassTextField(
+            state = macInputState,
+            inputTransformation = InputTransformation {
+                val upper = asCharSequence().toString().uppercase()
+                if (upper != asCharSequence().toString()) {
+                    replace(0, length, upper)
+                }
+            },
+            lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 取消保持默认样式，只有「连接」用强调色；两个按钮各占一半铺满整行。
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = { showMacDialog = false },
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = stringResource(R.string.connect),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 onClick = {
-                    val mac = macInput.trim()
+                    val mac = macInputState.text.toString().trim().uppercase()
+                    macInputState.setTextAndPlaceCursorAtEnd(mac)
                     if (BluetoothAdapter.checkBluetoothAddress(mac)) {
                         val device = adapter?.getRemoteDevice(mac)
                         if (device != null) {
@@ -233,10 +249,12 @@ fun DevicePickerPage(
                         }
                     }
                 },
+                enabled = BluetoothAdapter.checkBluetoothAddress(macInputState.text.toString().trim()),
+                role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.weight(1f),
-                enabled = BluetoothAdapter.checkBluetoothAddress(macInput.trim()),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+            ) {
+                Text(text = stringResource(R.string.connect), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }

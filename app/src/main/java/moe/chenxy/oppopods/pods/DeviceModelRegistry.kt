@@ -248,6 +248,7 @@ object DeviceModelRegistry {
             ancOptions = ancBuild.options,
             ancIndexToName = ancBuild.indexToName,
             ancNameToIndex = ancBuild.nameToIndex,
+            gestures = GestureCatalog.parse(func),
         )
     }
 

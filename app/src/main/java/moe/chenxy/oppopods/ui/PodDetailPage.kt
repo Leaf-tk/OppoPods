@@ -29,13 +29,14 @@ import moe.chenxy.oppopods.pods.AncOption
 import moe.chenxy.oppopods.pods.NoiseControlMode
 import moe.chenxy.oppopods.pods.NoiseLevel
 import moe.chenxy.oppopods.ui.components.AncSwitch
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import moe.chenxy.oppopods.ui.components.PodStatus
 import moe.chenxy.oppopods.utils.miuiStrongToast.data.BatteryParams
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 
 @Composable
 fun PodDetailPage(
@@ -91,11 +92,13 @@ fun PodDetailPage(
         .indexOfFirst { it.protocolIndex == ancVariant }
         .takeIf { it >= 0 }
         ?: 0
+    val pageBackdrop = LocalPageBackdrop.current
     var show3D by remember(modelFile?.path) { mutableStateOf(modelFile != null) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        overscrollEffect = null,
     ) {
         item {
             val homeBitmap = remember(homeImageFile?.path) {
@@ -173,10 +176,11 @@ fun PodDetailPage(
                 Card(
                     modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
                 ) {
-                    OverlayDropdownPreference(
+                    GlassDropdownPreference(
                         title = stringResource(R.string.noise_level_title),
                         items = noiseLevelOptions,
                         selectedIndex = currentNoiseLevelIndex,
+                        backdrop = pageBackdrop,
                         onSelectedIndexChange = { onNoiseLevelChange(noiseLevelValues[it]) }
                     )
                 }
@@ -195,10 +199,11 @@ fun PodDetailPage(
                 Card(
                     modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
                 ) {
-                    OverlayDropdownPreference(
+                    GlassDropdownPreference(
                         title = stringResource(R.string.transparency_mode),
                         items = transparencyLabels,
                         selectedIndex = transparencySelectedIndex,
+                        backdrop = pageBackdrop,
                         onSelectedIndexChange = {
                             onAncVariantChange(transparencyVariants[it].protocolIndex)
                         },

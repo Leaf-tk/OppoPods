@@ -57,6 +57,8 @@ data class DeviceProfile(
     val isLegacyAnc: Boolean = false,
     /** 白名单 productId（6 位大写 hex），自动识别得到；手写配置为空。 */
     val modelId: String = "",
+    /** 手势控制能力（由白名单 control / callControl / longPressType 解析）。 */
+    val gestures: GestureCapability = GestureCapability(),
 ) {
     /** 取某动作的整包；缺键则发空包（不崩），便于未来扩展。 */
     fun packet(key: String): ByteArray {

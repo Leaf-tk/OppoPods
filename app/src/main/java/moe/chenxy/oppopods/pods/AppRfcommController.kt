@@ -116,6 +116,12 @@ class AppRfcommController {
     /** 0x810B 读到的协议配色编号，用于匹配欢律官方素材。 */
     val deviceColor: StateFlow<Int?> = _deviceColor
 
+    private val _gestureAssignments = MutableStateFlow<List<GestureAssignment>?>(null)
+    val gestureAssignments: StateFlow<List<GestureAssignment>?> = _gestureAssignments
+
+    private val _gestureCycles = MutableStateFlow<Map<Int, Int>>(emptyMap())
+    val gestureCycles: StateFlow<Map<Int, Int>> = _gestureCycles
+
     fun setDeviceColor(color: Int?) {
         _deviceColor.value = color
     }
@@ -133,6 +139,8 @@ class AppRfcommController {
         _ancVariant.value = -1
         pendingDeletedEqIds.clear()
         pendingSavedEqName = null
+        _gestureAssignments.value = null
+        _gestureCycles.value = emptyMap()
     }
 
     private fun mergeDeviceEqPresets(entries: List<EqParser.DevicePreset>) {
@@ -259,6 +267,16 @@ class AppRfcommController {
         }
         // 贴合度 / 黄金听感的响应先交给状态机；其余解析器继续按原顺序处理。
         calibration.onPacket(packet)
+
+        when (val gestureReport = GestureProtocol.parse(packet)) {
+            is GestureProtocol.Report.Functions -> {
+                _gestureAssignments.value = gestureReport.assignments
+            }
+            is GestureProtocol.Report.Cycle -> {
+                _gestureCycles.value = _gestureCycles.value + (gestureReport.type to gestureReport.mask)
+            }
+            null -> Unit
+        }
 
         val result = BatteryParser.parse(packet)
         if (result != null) {
@@ -585,6 +603,51 @@ class AppRfcommController {
     }
 
     /** 通透模式下切换到「强化人声 / 聆听」等变体。 */
+    fun queryGestures() {
+        if (!isConnected || !::profile.isInitialized) return
+        val capability = profile.gestures
+        if (capability.rows.isEmpty()) return
+        val packets = buildList {
+            if (capability.rows.any { it.functions.isNotEmpty() }) {
+                add(GestureProtocol.queryFunctions())
+            }
+            if (capability.noiseModes.isNotEmpty()) {
+                add(GestureProtocol.queryCycle(capability.cycleType(1)))
+                if (!capability.sharedCycle) {
+                    add(GestureProtocol.queryCycle(capability.cycleType(2)))
+                }
+            }
+        }
+        scope.launch {
+            packets.forEachIndexed { index, packet ->
+                if (index > 0) delay(50)
+                sendPacket(packet)
+            }
+        }
+    }
+
+    fun setGestureFunction(row: GestureRow, side: Int, function: Int) {
+        if (!isConnected || !::profile.isInitialized) return
+        if (side !in 1..2 || function !in row.functions) return
+        scope.launch {
+            sendPacket(GestureProtocol.setFunction(row, side, function))
+            delay(250)
+            sendPacket(GestureProtocol.queryFunctions())
+        }
+    }
+
+    fun setGestureCycle(side: Int, mask: Int) {
+        if (!isConnected || !::profile.isInitialized) return
+        val capability = profile.gestures
+        if (side !in 1..2 || !capability.supportsCycle(mask)) return
+        val type = capability.cycleType(side)
+        scope.launch {
+            sendPacket(GestureProtocol.setCycle(type, mask))
+            delay(250)
+            sendPacket(GestureProtocol.queryCycle(type))
+        }
+    }
+
     fun setAncVariant(index: Int) {
         if (index < 0 || !::profile.isInitialized) return
         if (profile.transparencyVariants.none { it.protocolIndex == index }) return
@@ -656,5 +719,7 @@ class AppRfcommController {
         _connectedDevices.value = emptyList()
         _connectedDevicesReceived.value = false
         _identifiedModel.value = null
+        _gestureAssignments.value = null
+        _gestureCycles.value = emptyMap()
     }
 }
