@@ -38,17 +38,22 @@ import moe.chenxy.oppopods.pods.OfficialArtworkRepository
 import moe.chenxy.oppopods.pods.PodImageSlot
 import moe.chenxy.oppopods.pods.PodImageStore
 import moe.chenxy.oppopods.pods.ProfileMode
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import moe.chenxy.oppopods.ui.dialogs.MelodyImageImportDialog
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -70,10 +75,11 @@ fun ProfilesPage(
 ) {
     val context = LocalContext.current
 
+    val pageBackdrop = LocalPageBackdrop.current
     val allModels = remember { DeviceModelRegistry.allModels(context) }
     var mode by remember { mutableStateOf(DeviceProfileStore.profileMode(prefs)) }
     var selectedModelId by remember { mutableStateOf(DeviceProfileStore.selectedModelId(prefs)) }
-    var modelQuery by remember { mutableStateOf("") }
+    val modelQueryState = rememberTextFieldState("")
     val showModelPicker = remember { mutableStateOf(false) }
     val showMelodyImport = remember { mutableStateOf(false) }
     val showResetAllConfirm = remember { mutableStateOf(false) }
@@ -160,6 +166,7 @@ fun ProfilesPage(
             top = contentPadding.calculateTopPadding() + 12.dp,
             bottom = contentPadding.calculateBottomPadding() + 12.dp,
         ),
+        overscrollEffect = null,
     ) {
         item {
             SmallTitle(text = stringResource(R.string.profiles_mode))
@@ -181,7 +188,7 @@ fun ProfilesPage(
                         ?: stringResource(R.string.profiles_mode_model_summary, allModels.size),
                     selected = mode == ProfileMode.MODEL,
                     onClick = {
-                        modelQuery = ""
+                        modelQueryState.setTextAndPlaceCursorAtEnd("")
                         showModelPicker.value = true
                     },
                     radioButtonLocation = RadioButtonLocation.End,
@@ -241,10 +248,11 @@ fun ProfilesPage(
                         (colorChoice + 1).coerceIn(0, 8)
                     }
                 }
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.official_artwork_color),
                     items = colorItems,
                     selectedIndex = selectedDropdownIndex,
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = { index ->
                         val newChoice = if (index == 0) {
                             -1
@@ -372,11 +380,13 @@ fun ProfilesPage(
 
     // ------------------------------------------------------------ 型号选择
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.profiles_model_picker),
         show = showModelPicker.value,
+        backdrop = pageBackdrop,
         onDismissRequest = { showModelPicker.value = false },
     ) {
+        val modelQuery = modelQueryState.text.toString()
         val filtered = remember(modelQuery, allModels) {
             val q = modelQuery.trim().lowercase()
             if (q.isEmpty()) allModels
@@ -385,9 +395,9 @@ fun ProfilesPage(
             }
         }
 
-        TextField(
-            value = modelQuery,
-            onValueChange = { modelQuery = it },
+        GlassTextField(
+            state = modelQueryState,
+            lineLimits = TextFieldLineLimits.SingleLine,
             label = stringResource(R.string.profiles_model_search),
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
         )
@@ -416,11 +426,13 @@ fun ProfilesPage(
         }
 
         Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = { showModelPicker.value = false },
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 
@@ -430,45 +442,52 @@ fun ProfilesPage(
         onImported = { imageRevision++ },
     )
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.pod_image_pick_failed),
         show = pickFailed.value,
+        backdrop = pageBackdrop,
         onDismissRequest = { pickFailed.value = false },
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            TextButton(
-                text = stringResource(R.string.confirm),
+            GlassDialogButton(
                 onClick = { pickFailed.value = false },
+                role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.pod_image_reset_all),
         summary = stringResource(R.string.pod_image_reset_all_confirm),
         show = showResetAllConfirm.value,
+        backdrop = pageBackdrop,
         onDismissRequest = { showResetAllConfirm.value = false },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = { showResetAllConfirm.value = false },
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                text = stringResource(R.string.confirm),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 onClick = {
                     PodImageStore.clearAll(context)
                     imageRevision++
                     showResetAllConfirm.value = false
                 },
+                role = GlassDialogButtonRole.Destructive,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary()
-            )
+            ) {
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }

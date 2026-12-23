@@ -32,6 +32,8 @@ object BtLogLabeler {
             Cmd.QUERY_BATTERY -> "查询电量"
             Cmd.QUERY_ANC_MODE -> "查询ANC模式"
             Cmd.QUERY_STATUS -> "查询状态"
+            GestureProtocol.QUERY_FUNCTIONS -> "查询手势"
+            GestureProtocol.SET_FUNCTION -> "设置手势"
             Cmd.HANDSHAKE -> "握手"
             Cmd.QUERY_BROADCAST_CODES -> "查询通知能力"
             Cmd.SUBSCRIBE_BROADCAST -> "订阅通知"
@@ -50,6 +52,8 @@ object BtLogLabeler {
             Cmd.BATTERY_RESPONSE -> "电量查询响应"
             Cmd.ANC_MODE_RESPONSE -> "ANC模式查询响应"
             Cmd.QUERY_STATUS_RESPONSE -> "状态查询响应"
+            GestureProtocol.QUERY_FUNCTIONS or 0x8000 -> "手势查询响应"
+            GestureProtocol.SET_FUNCTION or 0x8000 -> "设置手势响应"
             Cmd.HANDSHAKE_RESPONSE -> "握手响应"
             Cmd.SET_GAME_MODE_RESPONSE -> {
                 if (payload.size >= 2 && (payload[0].toInt() and 0xFF) == 0x1B) "空间音效响应"

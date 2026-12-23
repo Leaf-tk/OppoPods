@@ -40,11 +40,15 @@ import moe.chenxy.oppopods.ui.components.PodStatus
 import moe.chenxy.oppopods.utils.miuiStrongToast.data.BatteryParams
 import moe.chenxy.oppopods.utils.miuiStrongToast.data.OppoPodsAction
 import moe.chenxy.oppopods.utils.miuiStrongToast.data.batteryStatusCompat
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class PopupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -206,10 +210,11 @@ private fun PopupContent(onMore: () -> Unit, onDone: () -> Unit) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(containerColor = Color.Transparent) { _ ->
-        OverlayDialog(
+        GlassDialog(
             title = deviceName.value.ifEmpty { stringResource(R.string.app_name) },
             show = showDialog.value,
-            backgroundColor = dialogBgColor,
+            backdrop = null,
+            containerColor = dialogBgColor,
             onDismissRequest = {
                 showDialog.value = false
             },
@@ -259,18 +264,18 @@ private fun PortraitPopupBody(
     gameModeVisible: Boolean = true
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             PodStatus(
                 batteryParams,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp)
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             AncSwitch(ancMode, onAncModeChange = onAncModeChange, adaptiveModeEnabled = adaptiveModeEnabled)
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             if (gameModeVisible) {
                 SwitchPreference(
                     title = stringResource(R.string.game_mode),
@@ -285,16 +290,20 @@ private fun PortraitPopupBody(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TextButton(
-                text = stringResource(R.string.more),
+            GlassDialogButton(
                 onClick = onMore,
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                text = stringResource(R.string.done),
+            ) {
+                Text(text = stringResource(R.string.more), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
                 onClick = onDone,
+                role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.weight(1f)
-            )
+            ) {
+                Text(text = stringResource(R.string.done), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -316,7 +325,7 @@ private fun LandscapePopupBody(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column(modifier = Modifier.weight(0.60f)) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
                 PodStatus(
                     batteryParams,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
@@ -324,7 +333,7 @@ private fun LandscapePopupBody(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
                 AncSwitch(
                     ancMode,
                     onAncModeChange = onAncModeChange,

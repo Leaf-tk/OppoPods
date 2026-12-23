@@ -52,7 +52,7 @@ abstract class HookContext {
     fun hookBefore(method: Method, block: HookParam.() -> Unit) {
         registerHook(method, "before") { chain ->
             val param = HookParam(chain, null).apply(block)
-            if (param.hasResult) param.result else chain.proceed()
+            if (param.hasResult) param.result else param.proceed()
         }
     }
 
@@ -87,6 +87,7 @@ abstract class HookContext {
 class HookParam(private val chain: XposedInterface.Chain, initialResult: Any?) {
     val args: List<Any?> = chain.args
     val instance: Any? = chain.thisObject
+    private var replacementArgs: Array<Any?>? = null
     var hasResult = false
         private set
     var result: Any? = initialResult
@@ -94,6 +95,13 @@ class HookParam(private val chain: XposedInterface.Chain, initialResult: Any?) {
             hasResult = true
             field = value
         }
+
+    fun setArg(index: Int, value: Any?) {
+        val mutableArgs = replacementArgs ?: args.toTypedArray().also { replacementArgs = it }
+        mutableArgs[index] = value
+    }
+
+    internal fun proceed(): Any? = replacementArgs?.let(chain::proceed) ?: chain.proceed()
 }
 
 fun getObjectField(instance: Any?, fieldName: String): Any? {

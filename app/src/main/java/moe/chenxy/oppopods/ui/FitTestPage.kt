@@ -52,15 +52,17 @@ import moe.chenxy.oppopods.pods.CalibrationState
 import moe.chenxy.oppopods.pods.FitQuality
 import moe.chenxy.oppopods.pods.PodImageSlot
 import moe.chenxy.oppopods.pods.PodImageStore
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val FitGoodColor = Color(0xFF2FB344)
@@ -82,28 +84,33 @@ fun FitTestSheet(
 ) {
     val configuration = LocalConfiguration.current
     val screenHeight = configuration.screenHeightDp.dp
+    val pageBackdrop = LocalPageBackdrop.current
 
-    OverlayBottomSheet(
+    GlassBottomSheet(
         show = show,
+        backdrop = pageBackdrop,
         insideMargin = DpSize(0.dp, 0.dp),
         onDismissRequest = onDismissRequest,
         startAction = {
-            IconButton(
+            GlassIconButton(
                 onClick = onDismissRequest,
                 modifier = Modifier.padding(start = 12.dp),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.cancel),
+                    tint = MiuixTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },
         title = stringResource(R.string.fit_detection_title),
-    ) {
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(screenHeight)
+                .padding(innerPadding)
                 .statusBarsPadding(),
         ) {
             FitTestContent(
@@ -197,7 +204,7 @@ private fun FitTestContent(
         )
 
         // 主展示卡片：左右耳机图 + 佩戴/贴合状态提示
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,7 +256,7 @@ private fun FitTestContent(
         // 测试完成后的详细条目卡片
         if (showResult) {
             Spacer(Modifier.height(12.dp))
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     FitResultRow(
                         label = stringResource(R.string.fit_detection_left),

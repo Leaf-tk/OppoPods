@@ -117,6 +117,8 @@ data class DeviceCapabilities(
     val ancIndexToName: Map<Int, String> = emptyMap(),
     /** 规范模式名 → protocolIndex（发送 ANC 时用）。 */
     val ancNameToIndex: Map<String, Int> = emptyMap(),
+    /** 手势控制能力（由白名单 control / callControl / longPressType 解析）。 */
+    val gestures: GestureCapability = GestureCapability(),
 ) {
     /** 白名单是否开放头部跟踪选项；控制协议由连接时读取的耳机能力另行决定。 */
     val hasSpatialAudio: Boolean get() = spatialTypes.contains(SpatialAudioMode.HEAD_TRACKING)

@@ -177,6 +177,64 @@ object RfcommController {
         }
     }
 
+    private fun broadcastGestureReport(packet: ByteArray) {
+        val context = mContext ?: return
+        val address = if (::mDevice.isInitialized) mDevice.address else ""
+        Intent(OppoPodsAction.ACTION_PODS_GESTURE_REPORT).apply {
+            this.`package` = BuildConfig.APPLICATION_ID
+            putExtra("address", address)
+            putExtra("packet", packet)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            context.sendBroadcast(this)
+        }
+    }
+
+    private fun handleGestureCommand(intent: Intent) {
+        val capability = activeProfile.gestures
+        if (capability.rows.isEmpty()) return
+        val requestedAddress = intent.getStringExtra("address")
+        if (!requestedAddress.isNullOrBlank() && ::mDevice.isInitialized &&
+            !mDevice.address.equals(requestedAddress, ignoreCase = true)
+        ) return
+        val command = intent.getStringExtra("command") ?: return
+        val side = intent.getIntExtra("side", 0)
+        val packets = when (command) {
+            "query" -> buildList {
+                if (capability.rows.any { it.functions.isNotEmpty() }) {
+                    add(GestureProtocol.queryFunctions())
+                }
+                if (capability.noiseModes.isNotEmpty()) {
+                    add(GestureProtocol.queryCycle(capability.cycleType(1)))
+                    if (!capability.sharedCycle) {
+                        add(GestureProtocol.queryCycle(capability.cycleType(2)))
+                    }
+                }
+            }
+            "function" -> {
+                val action = intent.getIntExtra("action", 0)
+                val isCall = intent.getBooleanExtra("call", false)
+                val function = intent.getIntExtra("function", -1)
+                val row = capability.rows.firstOrNull { it.action == action && it.isCall == isCall } ?: return
+                if (side !in 1..2 || function !in row.functions) return
+                listOf(GestureProtocol.setFunction(row, side, function), GestureProtocol.queryFunctions())
+            }
+            "cycle" -> {
+                val mask = intent.getIntExtra("mask", 0)
+                if (side !in 1..2 || !capability.supportsCycle(mask)) return
+                val type = capability.cycleType(side)
+                listOf(GestureProtocol.setCycle(type, mask), GestureProtocol.queryCycle(type))
+            }
+            else -> return
+        }
+        val isWrite = command != "query"
+        CoroutineScope(Dispatchers.IO).launch {
+            packets.forEachIndexed { index, packet ->
+                if (index > 0) delay(if (isWrite) 250L else 50L)
+                sendPacketSafe(packet, "gesture:$command")
+            }
+        }
+    }
+
     private fun changeUIBatteryStatus(status: BatteryParams) {
         Intent(OppoPodsAction.ACTION_PODS_BATTERY_CHANGED).apply {
             putBatteryStatus(status)
@@ -439,6 +497,9 @@ object RfcommController {
             }
             OppoPodsAction.ACTION_CALIBRATION_COMMAND -> {
                 handleCalibrationCommand(intent)
+            }
+            OppoPodsAction.ACTION_GESTURE_COMMAND -> {
+                handleGestureCommand(intent)
             }
             OppoPodsAction.ACTION_PODS_DISCONNECT_REQUEST -> {
                 disconnectAudio(mContext ?: return, mDevice)
@@ -718,6 +779,7 @@ object RfcommController {
             this.addAction(OppoPodsAction.ACTION_ANC_SELECT)
             this.addAction(OppoPodsAction.ACTION_ANC_VARIANT_SELECT)
             this.addAction(OppoPodsAction.ACTION_CALIBRATION_COMMAND)
+            this.addAction(OppoPodsAction.ACTION_GESTURE_COMMAND)
             this.addAction(OppoPodsAction.ACTION_PODS_UI_INIT)
             this.addAction(OppoPodsAction.ACTION_REFRESH_STATUS)
         this.addAction(OppoPodsAction.ACTION_PODS_DISCONNECT_REQUEST)
@@ -959,6 +1021,11 @@ object RfcommController {
 
         // 贴合度 / 黄金听感的响应先交给状态机；其余解析器继续按原顺序处理。
         calibration().onPacket(packet)
+
+        // 手势设置查询/通知包原样转发给 App。
+        if (GestureProtocol.parse(packet) != null) {
+            broadcastGestureReport(packet)
+        }
 
         RemoteCapabilityParser.supportsHeadsetSpatialType(packet)?.let { supported ->
             remoteSupportsHeadsetSpatialType = supported

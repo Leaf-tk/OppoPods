@@ -3,71 +3,93 @@ package moe.chenxy.oppopods.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import moe.chenxy.oppopods.R
 import moe.chenxy.oppopods.ui.util.WideContentBox
+import moe.chenxy.oppopods.ui.util.rememberIsWideScreen
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 二级页统一外壳。
+ * 二级页统一 Glass 外壳。
  *
- * 关键点：模糊采样层只包住**内容**，不包顶栏本身。若把顶栏一起记录进 backdrop，
- * 顶栏上的 textureBlur 会采样到包含自己的层，形成递归并最终栈溢出。
+ * `popupHost = {}` 使页面内的 `GlassDialog`、`GlassBottomSheet`、`GlassDropdownPreference`
+ * 统一挂载到根 Scaffold，避免在 `pageBackdrop` 内自采样。
  */
 @Composable
 fun SecondaryPageScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
-    blurEnabled: Boolean = true,
+    blurEnabled: Boolean = LocalBlurEnabled.current,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues, ScrollBehavior) -> Unit,
 ) {
-    val surface = MiuixTheme.colorScheme.surface
+    val wide = rememberIsWideScreen()
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
-    val backdrop = rememberLayerBackdrop {
-        drawRect(surface)
-        drawContent()
-    }
+    val barBackdrop = rememberBlurBackdrop(blurEnabled)
 
     Scaffold(
+        popupHost = { },
         topBar = {
-            PageTopAppBar(
+            GlassTopAppBar(
                 title = title,
+                backdrop = barBackdrop,
+                progressiveBlur = barBackdrop != null,
+                expandable = !wide,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (onBack != null) {
-                        IconButton(onClick = onBack) {
+                        val layoutDirection = LocalLayoutDirection.current
+                        GlassIconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = null,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
+                                contentDescription = stringResource(R.string.calibration_back),
+                                tint = MiuixTheme.colorScheme.onBackground,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .graphicsLayer {
+                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                                    },
                             )
                         }
                     }
                 },
                 actions = actions,
-                backdrop = backdrop,
             )
         },
+        contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal),
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .then(if (barBackdrop != null) Modifier.layerBackdrop(barBackdrop) else Modifier)
         ) {
-            // 宽屏限宽居中；窄屏 sidePadding=0，行为与之前一致。
-            // 与一级页一致：加在内容容器上，页面自己重建的 PaddingValues 也不会丢留白。
             WideContentBox { sidePadding ->
                 Box(
                     modifier = Modifier

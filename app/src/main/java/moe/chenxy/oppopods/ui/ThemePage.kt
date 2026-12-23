@@ -1,8 +1,5 @@
 package moe.chenxy.oppopods.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,9 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import moe.chenxy.oppopods.R
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -26,6 +25,7 @@ fun ThemePage(
     config: AppThemeConfig,
     onConfigChange: (AppThemeConfig) -> Unit,
 ) {
+    val pageBackdrop = LocalPageBackdrop.current
     val modeLabels = listOf(
         stringResource(R.string.theme_follow_system),
         stringResource(R.string.theme_light),
@@ -34,6 +34,10 @@ fun ThemePage(
         stringResource(R.string.theme_monet_light),
         stringResource(R.string.theme_monet_dark),
     )
+    val bottomBarLabels = listOf(
+        stringResource(R.string.theme_bottom_bar_default),
+        stringResource(R.string.theme_bottom_bar_ios),
+    )
 
     LazyColumn(
         modifier = modifier.fillMaxSize().scrollEndHaptic(),
@@ -41,6 +45,7 @@ fun ThemePage(
             top = contentPadding.calculateTopPadding() + 12.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
+        overscrollEffect = null,
     ) {
         item {
             SmallTitle(text = stringResource(R.string.theme_title))
@@ -51,10 +56,11 @@ fun ThemePage(
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp)
             ) {
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.theme_title),
                     items = modeLabels,
                     selectedIndex = config.mode.coerceIn(0, modeLabels.lastIndex),
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = {
                         onConfigChange(config.copy(mode = it))
                     },
@@ -72,36 +78,30 @@ fun ThemePage(
                     .padding(bottom = 12.dp)
             ) {
                 Column {
-                    SwitchPreference(
-                        title = stringResource(R.string.theme_floating_navbar),
-                        summary = stringResource(R.string.theme_floating_navbar_summary),
-                        checked = config.floatingNavbar,
-                        onCheckedChange = {
-                            onConfigChange(config.copy(floatingNavbar = it))
+                    GlassDropdownPreference(
+                        title = stringResource(R.string.theme_bottom_bar_style),
+                        items = bottomBarLabels,
+                        selectedIndex = if (config.floatingNavbar) 1 else 0,
+                        backdrop = pageBackdrop,
+                        onSelectedIndexChange = { index ->
+                            onConfigChange(
+                                config.copy(
+                                    floatingNavbar = index == 1,
+                                    liquidGlass = index == 1,
+                                )
+                            )
                         },
                     )
-                    AnimatedVisibility(
-                        visible = config.floatingNavbar,
-                        enter = expandVertically(),
-                        exit = shrinkVertically(),
-                    ) {
+                    if (isRuntimeShaderSupported()) {
                         SwitchPreference(
-                            title = stringResource(R.string.theme_liquid_glass),
-                            summary = stringResource(R.string.theme_liquid_glass_summary),
-                            checked = config.liquidGlass,
+                            title = stringResource(R.string.theme_background_blur),
+                            summary = stringResource(R.string.theme_background_blur_summary),
+                            checked = config.blurEnabled,
                             onCheckedChange = {
-                                onConfigChange(config.copy(liquidGlass = it))
+                                onConfigChange(config.copy(blurEnabled = it))
                             },
                         )
                     }
-                    SwitchPreference(
-                        title = stringResource(R.string.theme_background_blur),
-                        summary = stringResource(R.string.theme_background_blur_summary),
-                        checked = config.blurEnabled,
-                        onCheckedChange = {
-                            onConfigChange(config.copy(blurEnabled = it))
-                        },
-                    )
                 }
             }
         }

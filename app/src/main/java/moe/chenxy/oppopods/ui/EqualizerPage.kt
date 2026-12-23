@@ -58,9 +58,14 @@ import moe.chenxy.oppopods.R
 import moe.chenxy.oppopods.pods.EqDefaults
 import moe.chenxy.oppopods.pods.EqDevicePreset
 import moe.chenxy.oppopods.pods.EqPreset
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -68,14 +73,17 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -105,15 +113,20 @@ fun EqualizerPage(
     val canCreate = customEqVisible &&
             (customEqMaxPresets <= 0 || customPresets.size < customEqMaxPresets)
 
+    val pageBackdrop = LocalPageBackdrop.current
     var showNewDialog by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
+    val newNameState = rememberTextFieldState("")
     var pendingCreationName by remember { mutableStateOf<String?>(null) }
 
     var deleteTarget by remember { mutableStateOf<EqDevicePreset?>(null) }
 
     var editorState by remember { mutableStateOf<EqEditorState?>(null) }
+    var retainedEditorState by remember { mutableStateOf<EqEditorState?>(null) }
+    LaunchedEffect(editorState) {
+        if (editorState != null) retainedEditorState = editorState
+    }
     var showRenameDialog by remember { mutableStateOf(false) }
-    var renameName by remember { mutableStateOf("") }
+    val renameNameState = rememberTextFieldState("")
 
     fun openCustomEditor(preset: EqDevicePreset) {
         onOpenCustomEq(preset)
@@ -137,6 +150,7 @@ fun EqualizerPage(
             top = contentPadding.calculateTopPadding() + 12.dp,
             bottom = contentPadding.calculateBottomPadding() + 20.dp,
         ),
+        overscrollEffect = null,
     ) {
         if (builtInPresets.isNotEmpty()) {
             item(key = "recommended_title") {
@@ -239,9 +253,9 @@ fun EqualizerPage(
                                     minHeight = 28.dp,
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Delete,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                                         contentDescription = stringResource(R.string.eq_delete),
-                                        tint = Color.Black,
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -274,7 +288,7 @@ fun EqualizerPage(
                             ),
                             enabled = canCreate,
                             onClick = {
-                                newName = ""
+                                newNameState.setTextAndPlaceCursorAtEnd("")
                                 showNewDialog = true
                             },
                         )
@@ -294,14 +308,16 @@ fun EqualizerPage(
         }
     }
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.eq_new_title),
         show = showNewDialog,
+        backdrop = pageBackdrop,
         onDismissRequest = { showNewDialog = false },
     ) {
-        TextField(
-            value = newName,
-            onValueChange = { newName = it.take(32) },
+        GlassTextField(
+            state = newNameState,
+            inputTransformation = InputTransformation.maxLength(32),
+            lineLimits = TextFieldLineLimits.SingleLine,
             label = stringResource(R.string.eq_name),
             modifier = Modifier
                 .fillMaxWidth()
@@ -311,18 +327,19 @@ fun EqualizerPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = { showNewDialog = false },
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = stringResource(R.string.confirm),
-                enabled = newName.trim().isNotEmpty(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                enabled = newNameState.text.toString().trim().isNotEmpty(),
+                role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.weight(1f),
                 onClick = {
-                    val name = newName.trim()
+                    val name = newNameState.text.toString().trim()
                     val frequencies = customEqFrequencies.ifEmpty { EqDefaults.FREQUENCIES }
                     pendingCreationName = name
                     onSavePreset(
@@ -335,29 +352,33 @@ fun EqualizerPage(
                     )
                     showNewDialog = false
                 },
-            )
+            ) {
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 
     val target = deleteTarget
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.eq_delete_title),
         summary = target?.name?.let { stringResource(R.string.eq_delete_confirm, it) } ?: "",
         show = target != null,
+        backdrop = pageBackdrop,
         onDismissRequest = { deleteTarget = null },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = { deleteTarget = null },
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = stringResource(R.string.confirm),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                role = GlassDialogButtonRole.Destructive,
                 modifier = Modifier.weight(1f),
                 onClick = {
                     target?.let { preset ->
@@ -368,18 +389,22 @@ fun EqualizerPage(
                     }
                     deleteTarget = null
                 },
-            )
+            ) {
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 
-    OverlayDialog(
+    GlassDialog(
         title = stringResource(R.string.eq_rename_title),
         show = showRenameDialog,
+        backdrop = pageBackdrop,
         onDismissRequest = { showRenameDialog = false },
     ) {
-        TextField(
-            value = renameName,
-            onValueChange = { renameName = it.take(32) },
+        GlassTextField(
+            state = renameNameState,
+            inputTransformation = InputTransformation.maxLength(32),
+            lineLimits = TextFieldLineLimits.SingleLine,
             label = stringResource(R.string.eq_name),
             modifier = Modifier
                 .fillMaxWidth()
@@ -389,18 +414,19 @@ fun EqualizerPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
-                text = stringResource(R.string.cancel),
+            GlassDialogButton(
                 onClick = { showRenameDialog = false },
+                role = GlassDialogButtonRole.Normal,
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = stringResource(R.string.confirm),
-                enabled = renameName.trim().isNotEmpty(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+            ) {
+                Text(text = stringResource(R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                enabled = renameNameState.text.toString().trim().isNotEmpty(),
+                role = GlassDialogButtonRole.Primary,
                 modifier = Modifier.weight(1f),
                 onClick = {
-                    val updatedName = renameName.trim()
+                    val updatedName = renameNameState.text.toString().trim()
                     editorState?.let { current ->
                         val newState = current.copy(name = updatedName)
                         editorState = newState
@@ -415,16 +441,19 @@ fun EqualizerPage(
                     }
                     showRenameDialog = false
                 },
-            )
+            ) {
+                Text(text = stringResource(R.string.confirm), style = MiuixTheme.textStyles.button)
+            }
         }
     }
 
     EqualizerEditPage(
-        state = editorState,
+        show = editorState != null,
+        state = editorState ?: retainedEditorState,
         onStateChange = { editorState = it },
         onDismissRequest = { editorState = null },
         onRename = {
-            renameName = editorState?.name.orEmpty()
+            renameNameState.setTextAndPlaceCursorAtEnd(editorState?.name.orEmpty())
             showRenameDialog = true
         },
         onSave = {
@@ -481,24 +510,28 @@ private fun createEditorState(
  */
 @Composable
 private fun EqualizerEditPage(
+    show: Boolean,
     state: EqEditorState?,
     onStateChange: (EqEditorState) -> Unit,
     onDismissRequest: () -> Unit,
     onRename: () -> Unit,
     onSave: () -> Unit,
 ) {
-    OverlayBottomSheet(
-        show = state != null,
+    val pageBackdrop = LocalPageBackdrop.current
+    GlassBottomSheet(
+        show = show,
+        backdrop = pageBackdrop,
         insideMargin = DpSize(0.dp, 0.dp),
         onDismissRequest = {
             onSave()
             onDismissRequest()
         },
-    ) {
+    ) { innerPadding ->
         state?.let { current ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(innerPadding)
                     .padding(bottom = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -506,9 +539,9 @@ private fun EqualizerEditPage(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 12.dp),
                 ) {
-                    IconButton(
+                    GlassIconButton(
                         onClick = {
                             onSave()
                             onDismissRequest()
@@ -516,9 +549,10 @@ private fun EqualizerEditPage(
                         modifier = Modifier.align(Alignment.CenterStart),
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Close,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                             contentDescription = stringResource(R.string.eq_close),
                             tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(28.dp),
                         )
                     }
 
@@ -539,7 +573,7 @@ private fun EqualizerEditPage(
                         )
                         Spacer(Modifier.width(4.dp))
                         Icon(
-                            imageVector = MiuixIcons.Edit,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
                             contentDescription = stringResource(R.string.eq_rename),
                             tint = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),

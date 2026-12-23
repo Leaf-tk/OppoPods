@@ -81,6 +81,19 @@ object OfficialArtworkStore {
         return file.takeIf { it.isFile && it.length() > 0 }
     }
 
+    /** 查找手势引导 Lottie 动画文件（优先按 action，其次按 wireAction）。 */
+    fun gesturePreviewFile(context: Context, side: Int, action: Int?, wireAction: Int?): File? {
+        val key = currentKey(context) ?: return null
+        val gesturesDir = File(imagesDirectory(context, key), "gestures")
+        if (!gesturesDir.isDirectory) return null
+        return sequenceOf(action, wireAction)
+            .filterNotNull()
+            .map { type -> File(gesturesDir, "${GestureArtwork.key(side, type)}.json") }
+            .firstOrNull { file ->
+                file.isFile && file.length() in 1..GestureArtwork.MAX_PREVIEW_BYTES.toLong()
+            }
+    }
+
     fun imagesReady(context: Context): Boolean =
         file(context, Kind.DETAIL) != null &&
                 file(context, Kind.LEFT) != null &&
@@ -122,6 +135,16 @@ object OfficialArtworkStore {
         write(Kind.BOX, artwork.box)
         write(Kind.CAPSULE, artwork.capsule)
         write(Kind.HEARING, artwork.hearing)
+        if (artwork.gesturePreviews.isNotEmpty()) {
+            val gesturesDir = File(staging, "gestures")
+            if (gesturesDir.mkdirs()) {
+                artwork.gesturePreviews.forEach { (name, bytes) ->
+                    if (bytes.isNotEmpty() && bytes.size <= GestureArtwork.MAX_PREVIEW_BYTES) {
+                        File(gesturesDir, "$name.json").writeBytes(bytes)
+                    }
+                }
+            }
+        }
         if (count == 0) {
             staging.deleteRecursively()
             return false
@@ -278,10 +301,11 @@ object OfficialArtworkRepository {
             add(0)
         }.distinct()
 
-        // 如果首选配色本地已有完整素材，直接切换指针，避免无谓的网络请求
+        // 如果首选配色本地已有完整素材且包含手势预览目录，直接切换指针，避免无谓的网络请求
         if (targetColor != null) {
             val key = OfficialArtworkStore.Key(productId, targetColor)
-            if (OfficialArtworkStore.selectExisting(context, key)) {
+            val hasGesturesDir = File(OfficialArtworkStore.imagesDirectory(context, key), "gestures").isDirectory
+            if (hasGesturesDir && OfficialArtworkStore.selectExisting(context, key)) {
                 DeviceAppearanceStore.saveColor(context, null, productId, targetColor)
                 val name = ModelColorCatalog.getColorName(productId, targetColor)
                 _state.value = snapshot(context, "官方素材已更新（$name）")

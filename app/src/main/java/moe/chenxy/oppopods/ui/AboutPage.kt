@@ -64,35 +64,38 @@ import moe.chenxy.oppopods.R
 import moe.chenxy.oppopods.pods.CustomButtonFunction
 import moe.chenxy.oppopods.pods.CustomButtonPosition
 import moe.chenxy.oppopods.pods.RfcommConnectionMethod
+import moe.chenxy.oppopods.ui.components.LocalBlurEnabled
+import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
+import moe.chenxy.oppopods.ui.components.rememberBlurBackdrop
 import moe.chenxy.oppopods.ui.effect.BgEffectBackground
-import moe.chenxy.oppopods.ui.effect.ColorBlendToken
 import moe.chenxy.oppopods.utils.miuiStrongToast.data.OppoPodsPrefsKey
 import kotlinx.coroutines.flow.onEach
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -124,11 +127,7 @@ fun SettingsPage(
     debugMode: Boolean = false,
     onOpenDebug: () -> Unit = {}
 ) {
-    val themeOptions = listOf(
-        stringResource(R.string.theme_follow_system),
-        stringResource(R.string.theme_light),
-        stringResource(R.string.theme_dark)
-    )
+    val pageBackdrop = LocalPageBackdrop.current
     val temporaryBatteryIslandDurationOptions =
         OppoPodsPrefsKey.TEMPORARY_BATTERY_ISLAND_DURATION_SECOND_OPTIONS
     val temporaryBatteryIslandDurationLabels = temporaryBatteryIslandDurationOptions.map {
@@ -169,10 +168,11 @@ fun SettingsPage(
                     checked = showConnectionBatteryIsland.value,
                     onCheckedChange = { onShowConnectionBatteryIslandChange(it) }
                 )
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.temporary_battery_island_duration),
                     items = temporaryBatteryIslandDurationLabels,
                     selectedIndex = temporaryBatteryIslandDurationSelectedIndex,
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = {
                         onTemporaryBatteryIslandDurationSecondsChange(
                             temporaryBatteryIslandDurationOptions[it]
@@ -265,6 +265,7 @@ fun AdvancedSettingsPage(
         mutableStateOf(CustomButtonPosition.UPPER),
     onCustomButtonPositionChange: (CustomButtonPosition) -> Unit = {}
 ) {
+    val pageBackdrop = LocalPageBackdrop.current
     val rfcommConnectionOptions = listOf(
         stringResource(R.string.rfcomm_connection_method_uuid),
         stringResource(R.string.rfcomm_connection_method_channel)
@@ -301,7 +302,7 @@ fun AdvancedSettingsPage(
     ) {
         item {
             Card {
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.custom_button_function),
                     items = customButtonFunctionOptions,
                     selectedIndex = run {
@@ -312,6 +313,7 @@ fun AdvancedSettingsPage(
                         if (spatialSoundVisible) visibleIndices.add(3) // SPATIAL_SOUND
                         visibleIndices.indexOf(enumIndex).takeIf { it >= 0 } ?: 0
                     },
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = { index ->
                         val visibleIndices = mutableListOf(0, 1)
                         if (adaptiveVisible) visibleIndices.add(2)
@@ -320,18 +322,20 @@ fun AdvancedSettingsPage(
                         onCustomButtonFunctionChange(CustomButtonFunction.fromSelectedIndex(enumIndex))
                     }
                 )
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.custom_button_position),
                     items = customButtonPositionOptions,
                     selectedIndex = CustomButtonPosition.selectedIndexOf(customButtonPosition.value),
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = {
                         onCustomButtonPositionChange(CustomButtonPosition.fromSelectedIndex(it))
                     }
                 )
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.rfcomm_connection_method),
                     items = rfcommConnectionOptions,
                     selectedIndex = RfcommConnectionMethod.selectedIndexOf(rfcommConnectionMethod.value),
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = {
                         onRfcommConnectionMethodChange(RfcommConnectionMethod.fromSelectedIndex(it))
                     }
@@ -342,10 +346,11 @@ fun AdvancedSettingsPage(
                     checked = showConnectionPopup.value,
                     onCheckedChange = { onShowConnectionPopupChange(it) }
                 )
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
                     title = stringResource(R.string.connection_popup_dismiss_duration),
                     items = popupDismissSecondLabels,
                     selectedIndex = popupDismissSecondSelectedIndex,
+                    backdrop = pageBackdrop,
                     onSelectedIndexChange = {
                         onConnectionPopupDismissSecondsChange(popupDismissSecondOptions[it])
                     },
@@ -458,37 +463,37 @@ fun AboutPage(
             }
         }
     }
-    val barBlurBackdrop = rememberBlurBackdrop(enableBlur = true)
-    val blurActive = barBlurBackdrop != null
-    val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
+    val enableBlur = LocalBlurEnabled.current
+    val barBlurBackdrop = rememberBlurBackdrop(enableBlur = enableBlur)
 
     Scaffold(
         modifier = modifier,
         topBar = {
-            BlurredBar(backdrop = barBlurBackdrop, blurActive = blurActive) {
-                SmallTopAppBar(
-                    title = stringResource(R.string.about),
-                    scrollBehavior = topAppBarScrollBehavior,
-                    color = barColor,
-                    titleColor = MiuixTheme.colorScheme.onSurface.copy(
-                        alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
-                    ),
-                    defaultWindowInsetsPadding = false,
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            val layoutDirection = LocalLayoutDirection.current
-                            Icon(
-                                modifier = Modifier.graphicsLayer {
+            GlassTopAppBar(
+                backdrop = barBlurBackdrop,
+                progressiveBlur = barBlurBackdrop != null,
+                expandable = false,
+                title = stringResource(R.string.about),
+                scrollBehavior = topAppBarScrollBehavior,
+                titleAlpha = { ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                backgroundAlpha = { if (scrollProgress >= 1f) 1f else 0f },
+                isContentScrolled = lazyListState.canScrollBackward,
+                navigationIcon = {
+                    GlassIconButton(onClick = onBack) {
+                        val layoutDirection = LocalLayoutDirection.current
+                        Icon(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onBackground
-                            )
-                        }
-                    },
-                )
-            }
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
+                            contentDescription = stringResource(R.string.calibration_back),
+                            tint = MiuixTheme.colorScheme.onBackground,
+                        )
+                    }
+                },
+            )
         },
         popupHost = { },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
@@ -528,15 +533,12 @@ private fun AboutContent(
     var debugClickCount by remember { mutableIntStateOf(0) }
     val backdrop = rememberLayerBackdrop()
     val isDark = isSystemInDarkTheme()
-    val blurEnabled = isRenderEffectSupported()
+    val enableBlur = LocalBlurEnabled.current
+    val blurEnabled = enableBlur && isRenderEffectSupported()
     val effectBackground = remember(blurEnabled) {
         blurEnabled &&
             isRuntimeShaderSupported() &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-    }
-    val cardBlend = remember(isDark) {
-        if (isDark) ColorBlendToken.Overlay_Thin_Light
-        else ColorBlendToken.Pured_Regular_Light
     }
     val logoBlend = remember(isDark) {
         if (isDark) {
@@ -786,26 +788,12 @@ private fun AboutContent(
                         .fillParentMaxHeight()
                         .padding(bottom = innerPadding.calculateBottomPadding() + 12.dp),
                 ) {
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp)
-                            .then(
-                                if (blurEnabled) {
-                                    Modifier.textureBlur(
-                                        backdrop = backdrop,
-                                        shape = RoundedCornerShape(16.dp),
-                                        blurRadius = 60f,
-                                        colors = BlurColors(blendColors = cardBlend),
-                                        enabled = true,
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        colors = CardDefaults.defaultColors(
-                            if (blurEnabled) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
-                            Color.Transparent,
+                            .padding(bottom = 12.dp),
+                        colors = GlassCardDefaults.colors(
+                            color = if (effectBackground) GlassCardDefaults.color() else MiuixTheme.colorScheme.surfaceContainer,
                         ),
                     ) {
                         ArrowPreference(
@@ -816,26 +804,12 @@ private fun AboutContent(
 
                     SmallTitle(text = stringResource(R.string.author))
 
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp)
-                            .then(
-                                if (blurEnabled) {
-                                    Modifier.textureBlur(
-                                        backdrop = backdrop,
-                                        shape = RoundedCornerShape(16.dp),
-                                        blurRadius = 60f,
-                                        colors = BlurColors(blendColors = cardBlend),
-                                        enabled = true,
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        colors = CardDefaults.defaultColors(
-                            if (blurEnabled) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
-                            Color.Transparent,
+                            .padding(bottom = 12.dp),
+                        colors = GlassCardDefaults.colors(
+                            color = if (effectBackground) GlassCardDefaults.color() else MiuixTheme.colorScheme.surfaceContainer,
                         ),
                     ) {
                         ArrowPreference(
@@ -858,26 +832,12 @@ private fun AboutContent(
 
                     SmallTitle(text = stringResource(R.string.original_project))
 
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp)
-                            .then(
-                                if (blurEnabled) {
-                                    Modifier.textureBlur(
-                                        backdrop = backdrop,
-                                        shape = RoundedCornerShape(16.dp),
-                                        blurRadius = 60f,
-                                        colors = BlurColors(blendColors = cardBlend),
-                                        enabled = true,
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        colors = CardDefaults.defaultColors(
-                            if (blurEnabled) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
-                            Color.Transparent,
+                            .padding(bottom = 12.dp),
+                        colors = GlassCardDefaults.colors(
+                            color = if (effectBackground) GlassCardDefaults.color() else MiuixTheme.colorScheme.surfaceContainer,
                         ),
                     ) {
                         ArrowPreference(
@@ -888,41 +848,5 @@ private fun AboutContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun rememberBlurBackdrop(enableBlur: Boolean): LayerBackdrop? {
-    if (!enableBlur || !isRenderEffectSupported()) return null
-    val surfaceColor = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
-}
-
-@Composable
-private fun BlurredBar(
-    backdrop: LayerBackdrop?,
-    blurActive: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = if (blurActive && backdrop != null) {
-            Modifier.textureBlur(
-                backdrop = backdrop,
-                shape = RectangleShape,
-                blurRadius = 25f,
-                colors = BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(alpha = 0.87f)),
-                    ),
-                ),
-            )
-        } else {
-            Modifier
-        },
-    ) {
-        content()
     }
 }

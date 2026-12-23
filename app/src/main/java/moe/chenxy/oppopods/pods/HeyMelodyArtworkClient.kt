@@ -59,6 +59,7 @@ object HeyMelodyArtworkClient {
         val box: ByteArray?,
         val capsule: ByteArray?,
         val hearing: ByteArray?,
+        val gesturePreviews: Map<String, ByteArray> = emptyMap(),
     ) {
         val hasCoreImages: Boolean
             get() = detail != null && left != null && right != null
@@ -181,6 +182,9 @@ object HeyMelodyArtworkClient {
                     box = image("boxImageRes"),
                     capsule = image("capsuleImageRes"),
                     hearing = image("hearingEnhancementRes"),
+                    gesturePreviews = GestureArtwork.readPreviews(root) { path ->
+                        readEntryBytes(archive, path, GestureArtwork.MAX_PREVIEW_BYTES.toLong())
+                    },
                 )
             }
         }.onFailure { Log.w(TAG, "failed to parse control package", it) }.getOrNull()

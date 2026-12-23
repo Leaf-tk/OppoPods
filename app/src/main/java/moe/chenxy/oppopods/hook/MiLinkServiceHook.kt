@@ -79,6 +79,7 @@ object MiLinkServiceHook : HookContext() {
     private var lastProfileContext: Any? = null
     private var customButtonDetail: WeakReference<View>? = null
     private var spatialAudioDetail: WeakReference<View>? = null
+    private val customButtonVisibilityTargets = mutableListOf<CustomButtonVisibilityTarget>()
     private val lowerCustomButtonViews = mutableListOf<WeakReference<View>>()
     private var lastCustomButtonClickMs = 0L
     override fun onHook() {
@@ -92,6 +93,7 @@ object MiLinkServiceHook : HookContext() {
         hookFindRingCommand()
         hookFindRingTitle()
         hookCustomButtonPlacementForTypeOne()
+        hookCustomButtonSlotVisibility()
         hookSpatialAudioCardVisibility()
         hookHeadSetsDetailDetach()
     }
@@ -106,6 +108,7 @@ object MiLinkServiceHook : HookContext() {
         lastProfileContext = null
         customButtonDetail = null
         spatialAudioDetail = null
+        customButtonVisibilityTargets.clear()
         lowerCustomButtonViews.forEach { reference ->
             runCatching { reference.get()?.setOnClickListener(null) }
         }
@@ -129,6 +132,11 @@ object MiLinkServiceHook : HookContext() {
         val subtitle: (active: Boolean) -> CharSequence?,
         // 控件图标（返回 null = 保持原生图标）
         val icon: (view: View) -> Drawable?,
+    )
+
+    private data class CustomButtonVisibilityTarget(
+        val view: WeakReference<View>,
+        val upper: Boolean,
     )
 
     // 游戏模式：点击 → 广播 ACTION_GAME_MODE_SET，状态取自 currentGameMode
@@ -307,7 +315,9 @@ object MiLinkServiceHook : HookContext() {
                 rememberHeadsetController(className, instance, device)
                 captureRuntimeContext(instance)
                 currentAnc = oppoAnc
+                saveState(context)
                 sendOppoAnc(oppoAnc)
+                notifyAncUiChanged(instance, device)
                 this.result = result
                 Log.d(TAG, "$className.$methodName handled address=${device.address} oppoAnc=$oppoAnc result=$result")
             }
@@ -351,11 +361,11 @@ object MiLinkServiceHook : HookContext() {
                     context = instanceContext.applicationContext ?: instanceContext
                 }
                 currentAnc = oppoAnc
+                saveState(instanceContext)
                 sendOppoAnc(oppoAnc, instanceContext)
                 sendMiLinkAncChanged(oppoAnc, instanceContext)
-                notifyHeadsetPropertyChanged(instance, device, 8)
-                notifyHeadsetPropertyChanged(instance, device, 4)
-                this.result = miLinkAncState()
+                notifyAncUiChanged(instance, device)
+                this.result = FIND_RING_RESULT_SUCCESS
                 Log.d(TAG, "AncBatteryController.setAncStateBlock handled address=${device.address} miLinkMode=$miLinkMode oppoAnc=$oppoAnc result=${this.result} context=${instanceContext ?: context}")
             }
         }.onFailure { Log.w(TAG, "hook AncBatteryController.setAncStateBlock skipped", it) }
@@ -627,6 +637,7 @@ object MiLinkServiceHook : HookContext() {
             Log.w(TAG, "hook custom button placement skipped: HeadsetDeviceInfo not found", it)
             return
         }
+        hookCustomButtonVisibilityState(detailClass)
 
         // The setup method creates the sections after receiving HeadsetDeviceInfo.
         detailClass.declaredMethods
@@ -644,7 +655,7 @@ object MiLinkServiceHook : HookContext() {
                         val miRingSection = findDetailSection(detail, MIRING_VIEW_ID)
                         val audioEffectSection = findDetailSection(detail, AUDIO_EFFECT_VIEW_ID)
                         val audioEffectStateMethod = audioEffectSection?.let {
-                            findSectionMethod(it, listOf("o"), Int::class.javaPrimitiveType!!)?.name
+                            findSectionMethod(it, listOf("p", "o"), Int::class.javaPrimitiveType!!)?.name
                         }
                         Log.d(
                             TAG,
@@ -670,9 +681,8 @@ object MiLinkServiceHook : HookContext() {
             Log.d(TAG, "hooked ${detailClass.name}.onAttachedToWindow for custom button placement")
         }.onFailure { Log.w(TAG, "hook custom button placement attach skipped", it) }
 
-        // The service observer refreshes all section states through HeadSetsDetail.E() after the
-        // initial setup. Reapply at the end of that pass so it cannot restore MiRing after the
-        // lower Apple-style card was selected.
+        // E() binds the detail views. Native state refresh is a0() in 18.2 and A() in older
+        // MiLink builds; reapply after those passes so native refreshes cannot reset placement.
         detailClass.declaredMethods
             .firstOrNull { method ->
                 method.returnType == Void.TYPE &&
@@ -690,6 +700,83 @@ object MiLinkServiceHook : HookContext() {
                 }.onFailure { Log.w(TAG, "hook custom button placement state refresh skipped", it) }
             }
             ?: Log.w(TAG, "hook custom button placement state refresh skipped: method not found")
+
+        val hookedStateRefreshes = mutableSetOf<java.lang.reflect.Method>()
+        listOf("a0", "A").forEach { sourceName ->
+            val refreshMethod = detailClass.declaredMethods.firstOrNull { method ->
+                method.returnType == Void.TYPE &&
+                    method.parameterTypes.isEmpty() &&
+                    matchesMiLinkMethodName(method.name, sourceName)
+            }?.apply { isAccessible = true }
+
+            if (refreshMethod == null || !hookedStateRefreshes.add(refreshMethod)) return@forEach
+            runCatching {
+                hookAfter(refreshMethod) {
+                    val detail = instance as? View ?: return@hookAfter
+                    detail.post { applyCustomButtonPlacement(detail) }
+                }
+                Log.d(TAG, "hooked ${detailClass.name}.${refreshMethod.name} state refresh for custom button placement")
+            }.onFailure { Log.w(TAG, "hook custom button placement state refresh skipped", it) }
+        }
+        if (hookedStateRefreshes.isEmpty()) {
+            Log.w(TAG, "hook custom button placement state refresh skipped: native refresh method not found")
+        }
+    }
+
+    private fun hookCustomButtonVisibilityState(detailClass: Class<*>) {
+        listOf("setMiRingVisible", "setAudioEffectVisible").forEach { setterName ->
+            val setter = generateSequence(detailClass) { it.superclass }
+                .mapNotNull { klass ->
+                    klass.declaredMethods.firstOrNull { method ->
+                        method.name == setterName &&
+                            method.returnType == Void.TYPE &&
+                            method.parameterTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType!!))
+                    }
+                }
+                .firstOrNull()
+                ?.apply { isAccessible = true }
+
+            if (setter == null) return@forEach
+            runCatching {
+                val upper = setterName == "setMiRingVisible"
+                hookBefore(setter) {
+                    val detail = instance as? View ?: return@hookBefore
+                    if (customButtonDetail?.get() !== detail) return@hookBefore
+                    setArg(0, customButtonSlotShouldBeVisible(upper))
+                }
+                Log.d(TAG, "hooked ${detailClass.name}.$setterName for custom button placement")
+            }.onFailure { Log.w(TAG, "hook custom button visibility setter $setterName skipped", it) }
+        }
+
+        val heightMethod = detailClass.declaredMethods.firstOrNull { method ->
+            method.returnType == Void.TYPE &&
+                method.parameterTypes.isEmpty() &&
+                matchesMiLinkMethodName(method.name, "W")
+        }?.apply { isAccessible = true }
+        if (heightMethod == null) {
+            Log.d(TAG, "custom button height state hook skipped: native height method not found")
+            return
+        }
+
+        runCatching {
+            hookBefore(heightMethod) {
+                val detail = instance as? View ?: return@hookBefore
+                if (customButtonDetail?.get() !== detail) return@hookBefore
+                setDetailVisibilityFlag(
+                    detail,
+                    setterName = "setMiRingVisible",
+                    fieldName = "miRingVisible",
+                    visible = customButtonSlotShouldBeVisible(upper = true),
+                )
+                setDetailVisibilityFlag(
+                    detail,
+                    setterName = "setAudioEffectVisible",
+                    fieldName = "audioEffectVisible",
+                    visible = customButtonSlotShouldBeVisible(upper = false),
+                )
+            }
+            Log.d(TAG, "hooked ${detailClass.name}.${heightMethod.name} to sync custom button height state")
+        }.onFailure { Log.w(TAG, "hook custom button height state skipped", it) }
     }
 
     private fun applyCustomButtonPlacement(detail: View, deviceInfo: Any? = findHeadsetDetailDeviceInfo(detail)) {
@@ -703,15 +790,20 @@ object MiLinkServiceHook : HookContext() {
         val audioEffectSection = findDetailSection(detail, AUDIO_EFFECT_VIEW_ID)
         val audioEffectCard = findViewByEntryName(detail, AUDIO_EFFECT_CARD_VIEW_ID)
         val audioEffectView = findViewByEntryName(detail, AUDIO_EFFECT_VIEW_ID)
+        rememberCustomButtonVisibilityTargets(miRingCard, miRingView, audioEffectCard, audioEffectView)
 
         val showUpper = handler != null && customButtonPosition == CustomButtonPosition.UPPER
         val showLower = handler != null && customButtonPosition == CustomButtonPosition.LOWER
-        val upperVisibilityApplied = applySectionVisibility(
-            miRingSection,
-            miRingCard,
-            miRingView,
-            showUpper,
-            listOf("h")
+        val upperAlreadyConfigured = sectionVisibilityMatches(
+            detail,
+            getterName = "getMiRingVisible",
+            fieldName = "miRingVisible",
+            card = miRingCard,
+            control = miRingView,
+            visible = showUpper
+        )
+        val upperVisibilityApplied = upperAlreadyConfigured || applySectionVisibility(
+            miRingSection, miRingCard, miRingView, showUpper, listOf("h")
         )
         // C6444d1.h() only changes the child views. HeadSetsDetail uses this flag independently
         // while calculating its height, so leaving it true lets the native "Find earbuds" card
@@ -722,27 +814,35 @@ object MiLinkServiceHook : HookContext() {
             fieldName = "miRingVisible",
             visible = showUpper
         )
-        val lowerVisibilityApplied = applySectionVisibility(
+        val lowerAlreadyConfigured = sectionVisibilityMatches(
+            detail,
+            getterName = "getAudioEffectVisible",
+            fieldName = "audioEffectVisible",
+            card = audioEffectCard,
+            control = audioEffectView,
+            visible = showLower
+        )
+        val lowerVisibilityApplied = lowerAlreadyConfigured || applySectionVisibility(
             audioEffectSection,
             audioEffectCard,
             audioEffectView,
             showLower,
-            listOf("m")
+            // MiLink 18.2 uses l(boolean); the older section API uses m(boolean).
+            listOf("l", "m")
         )
-        // C6486x.o() is the native state path: in addition to showing the card, it sets
-        // HeadSetsDetail.audioEffectVisible and posts a height update. Use -1 to remove the
-        // lower slot completely rather than merely hiding its child view.
+        // MiLink 18.2 exports the lower card state method as p(int); it controls the card,
+        // updates HeadSetsDetail.audioEffectVisible, and posts the required height refresh.
+        // Keep o() for older builds. Use -1 to remove the lower slot completely.
         val lowerState = when {
             !showLower -> FIND_RING_HIDDEN
             handler.isActive() -> 1
             else -> 0
         }
-        val lowerStateApplied = applySectionStateValue(
-            audioEffectSection,
-            audioEffectView,
-            lowerState,
-            listOf("o")
-        )
+        val lowerStateApplied = if (lowerAlreadyConfigured) {
+            if (showLower) setSynergyState(audioEffectView, handler.isActive()) else true
+        } else {
+            applySectionStateValue(audioEffectSection, audioEffectView, lowerState, listOf("p", "o"))
+        }
         val audioEffectFlagApplied = setDetailVisibilityFlag(
             detail,
             setterName = "setAudioEffectVisible",
@@ -751,14 +851,20 @@ object MiLinkServiceHook : HookContext() {
         )
 
         if (showUpper) {
-            applySectionState(miRingSection, miRingView, handler.isActive(), listOf("j"))
+            if (upperAlreadyConfigured) {
+                setSynergyState(miRingView, handler.isActive())
+            } else {
+                applySectionState(miRingSection, miRingView, handler.isActive(), listOf("j"))
+            }
             applyCustomButtonAppearance(miRingView, handler)
         }
         if (showLower) {
             applyCustomButtonAppearance(audioEffectView, handler)
             installLowerButtonClick(detail, audioEffectView, audioEffectCard)
         }
-        requestDetailHeightRefresh(detail)
+        // Refresh the panel only when its slot visibility changed. 18.2 uses W(); older A() is a
+        // service refresh, so requestLayout is the safe fallback when W() is absent.
+        if (!upperAlreadyConfigured || !lowerAlreadyConfigured) requestDetailHeightRefresh(detail)
         Log.d(
             TAG,
             "custom button placement applied position=$customButtonPosition active=${handler?.isActive()} " +
@@ -766,6 +872,66 @@ object MiLinkServiceHook : HookContext() {
                 "lowerSection=$lowerVisibilityApplied lowerState=$lowerStateApplied " +
                 "miRingFlag=$miRingFlagApplied audioEffectFlag=$audioEffectFlagApplied"
         )
+    }
+
+    /**
+     * MiLink refreshes the Ring section after the detail state pass, and its renderer may post a
+     * later setVisibility() call. Pin only the four identified slot views to the configured
+     * placement so renderer timing and obfuscated section method names do not matter.
+     */
+    private fun hookCustomButtonSlotVisibility() {
+        runCatching {
+            val method = View::class.java.getDeclaredMethod(
+                "setVisibility",
+                Int::class.javaPrimitiveType!!,
+            ).apply { isAccessible = true }
+            hookBefore(method) {
+                val targetView = instance as? View ?: return@hookBefore
+                val target = customButtonVisibilityTargets.firstOrNull { it.view.get() === targetView }
+                    ?: return@hookBefore
+                val detail = customButtonDetail?.get() ?: return@hookBefore
+                val visible = customButtonSlotShouldBeVisible(target.upper)
+                val expectedVisibility = if (visible) View.VISIBLE else View.GONE
+                val getter = if (target.upper) "getMiRingVisible" else "getAudioEffectVisible"
+                val field = if (target.upper) "miRingVisible" else "audioEffectVisible"
+                val oldFlag = readDetailVisibilityFlag(detail, getter, field)
+                val needsHeightRefresh = targetView.visibility != expectedVisibility || oldFlag != visible
+
+                setArg(0, expectedVisibility)
+                setDetailVisibilityFlag(
+                    detail,
+                    setterName = if (target.upper) "setMiRingVisible" else "setAudioEffectVisible",
+                    fieldName = field,
+                    visible = visible,
+                )
+                if (needsHeightRefresh) requestDetailHeightRefresh(detail)
+            }
+            Log.d(TAG, "hooked View.setVisibility for custom button slots")
+        }.onFailure { Log.w(TAG, "hook custom button slot visibility skipped", it) }
+    }
+
+    private fun rememberCustomButtonVisibilityTargets(
+        upperCard: View?,
+        upperControl: View?,
+        lowerCard: View?,
+        lowerControl: View?,
+    ) {
+        customButtonVisibilityTargets.clear()
+        listOfNotNull(upperCard, upperControl).distinct().forEach { view ->
+            customButtonVisibilityTargets += CustomButtonVisibilityTarget(WeakReference(view), upper = true)
+        }
+        listOfNotNull(lowerCard, lowerControl).distinct().forEach { view ->
+            customButtonVisibilityTargets += CustomButtonVisibilityTarget(WeakReference(view), upper = false)
+        }
+    }
+
+    private fun customButtonSlotShouldBeVisible(upper: Boolean): Boolean {
+        if (activeHandler() == null) return false
+        return if (upper) {
+            customButtonPosition == CustomButtonPosition.UPPER
+        } else {
+            customButtonPosition == CustomButtonPosition.LOWER
+        }
     }
 
     private fun refreshCustomButtonPlacement() {
@@ -888,6 +1054,36 @@ object MiLinkServiceHook : HookContext() {
         return false
     }
 
+    private fun sectionVisibilityMatches(
+        detail: Any,
+        getterName: String,
+        fieldName: String,
+        card: View?,
+        control: View?,
+        visible: Boolean
+    ): Boolean {
+        val expectedVisibility = if (visible) View.VISIBLE else View.GONE
+        val views = listOfNotNull(card, control)
+        if (views.isEmpty() || views.any { it.visibility != expectedVisibility }) return false
+        return readDetailVisibilityFlag(detail, getterName, fieldName) == visible
+    }
+
+    private fun readDetailVisibilityFlag(detail: Any, getterName: String, fieldName: String): Boolean? {
+        findDetailMethod(detail, listOf(getterName))?.let { getter ->
+            runCatching { getter.invoke(detail) as? Boolean }.getOrNull()?.let { return it }
+        }
+
+        var detailClass: Class<*>? = detail.javaClass
+        while (detailClass != null) {
+            val field = runCatching { detailClass.getDeclaredField(fieldName) }.getOrNull()
+            if (field != null && (field.type == Boolean::class.javaPrimitiveType || field.type == Boolean::class.java)) {
+                return runCatching { field.apply { isAccessible = true }.get(detail) as? Boolean }.getOrNull()
+            }
+            detailClass = detailClass.superclass
+        }
+        return null
+    }
+
     private fun applySectionState(
         section: Any?,
         control: View?,
@@ -975,7 +1171,11 @@ object MiLinkServiceHook : HookContext() {
     private fun requestDetailHeightRefresh(detail: View) {
         detail.post {
             val refreshed = runCatching {
-                val method = findDetailMethod(detail, listOf("A")) ?: return@runCatching false
+                // In MiLink 18.2 W() applies the panel height. Older A() methods refresh service
+                // state, so they must never be called as a height fallback here.
+                val method = findDetailMethod(detail, listOf("W"))
+                    ?.takeIf { it.returnType == Void.TYPE }
+                    ?: return@runCatching false
                 method.invoke(detail)
                 true
             }.onFailure { Log.w(TAG, "HeadSetsDetail height refresh failed", it) }.getOrDefault(false)
@@ -1323,6 +1523,7 @@ object MiLinkServiceHook : HookContext() {
                         currentAnc = intent.getIntExtra("status", currentAnc)
                         currentAddress?.let { knownOppoAddresses.add(it.uppercase()) }
                         saveState(context)
+                        notifyAncUiChanged()
                     }
                     OppoPodsAction.ACTION_PODS_GAME_MODE_CHANGED -> {
                         currentAddress = intent.getStringExtra("address") ?: currentAddress
@@ -1645,6 +1846,19 @@ object MiLinkServiceHook : HookContext() {
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         })
         Log.d(TAG, "sendMiLinkAncChanged broadcast sent mode=$mode")
+    }
+
+    private fun notifyAncUiChanged(
+        controller: Any? = lastHeadsetController,
+        device: BluetoothDevice? = lastHeadsetDevice,
+    ) {
+        if (controller != null && device != null) {
+            notifyHeadsetPropertyChanged(controller, device, 8)
+            notifyHeadsetPropertyChanged(controller, device, 4)
+        }
+        if (customButtonFunction == CustomButtonFunction.ADAPTIVE) {
+            notifyFindRingChanged(controller, device)
+        }
     }
 
     private fun notifyFindRingChanged(controller: Any? = lastHeadsetController, device: BluetoothDevice? = lastHeadsetDevice) {
