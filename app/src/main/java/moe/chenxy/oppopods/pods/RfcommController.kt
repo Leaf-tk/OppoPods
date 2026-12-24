@@ -68,6 +68,8 @@ object RfcommController {
     private var currentAnc: Int = 1
     private var currentAncVariant: Int = -1
     private var currentDeviceColor: Int? = null
+    @Volatile private var popupSession = 0L
+    @Volatile private var popupProduct: String? = null
     private var currentGameMode: Boolean = false
     private var currentEqPresetId: Int = -1
     private var currentDeviceEqPresets: List<EqDevicePreset> = emptyList()
@@ -660,9 +662,9 @@ object RfcommController {
                     mDevice
                 )
             }
-            if (showConnectionPopupEnabled) {
-                showConnectionPopup(context, batteryParams)
-            }
+        }
+        if (showConnectionPopupEnabled && (shouldShowToast || SystemClock.elapsedRealtime() - popupSession < connectionPopupDismissSeconds * 1000L)) {
+            showConnectionPopup(context, batteryParams)
         }
         if (showConnectionNotificationEnabled) {
             MiuiStrongToastUtil.showPodsNotificationByMiuiBt(
@@ -688,32 +690,29 @@ object RfcommController {
         setRegularBatteryLevel(lastTempBatt)
     }
 
-    private fun showConnectionPopup(context: Context, batteryParams: BatteryParams) {
-        try {
-            Intent().apply {
-                setClassName(BuildConfig.APPLICATION_ID, "moe.chenxy.oppopods.ConnectionPopupActivity")
-                putBatteryStatus(batteryParams)
-                putExtra("device_name", currentDeviceDisplayName())
-                putExtra(
-                    OppoPodsPrefsKey.CONNECTION_POPUP_DISMISS_SECONDS,
-                    connectionPopupDismissSeconds
-                )
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                context.startActivity(this)
+    private fun showConnectionPopup(context: Context, batteryParams: BatteryParams?) {
+        runCatching {
+            val device = mDevice
+            if (!isPodConnected || device.bondState != BluetoothDevice.BOND_BONDED) return
+            if (batteryParams != null) {
+                val active = socket ?: return
+                if (!isActiveRfcommSocket(active) || !active.isConnected || active.remoteDevice != device) return
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to show connection popup", e)
-        }
-    }
-
-    private fun currentDeviceDisplayName(): String {
-        return if (::mDevice.isInitialized) {
-            mDevice.alias?.takeIf { it.isNotBlank() }
-                ?: mDevice.name
-                ?: cachedDeviceName
-        } else {
-            cachedDeviceName
-        }
+            context.sendBroadcast(Intent(NativeConnectionPopup.ACTION).apply {
+                putExtra("popup_product", popupProduct ?: activeProfile.modelId)
+                val savedColor = context.getSharedPreferences("oppopods_settings", Context.MODE_PRIVATE)
+                    .getInt("device_color_addr_" + device.address.replace(":", "").uppercase(), -1)
+                putExtra("popup_color", currentDeviceColor ?: savedColor)
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                putExtra("popup_session", popupSession)
+                putExtra("popup_early", batteryParams == null)
+                setPackage("com.xiaomi.bluetooth")
+                putExtra(BluetoothDevice.EXTRA_DEVICE, device)
+                putExtra("sent_at", SystemClock.elapsedRealtime())
+                putExtra(OppoPodsPrefsKey.CONNECTION_POPUP_DISMISS_SECONDS, connectionPopupDismissSeconds)
+                if (batteryParams != null) putBatteryStatus(batteryParams)
+            })
+        }.onFailure { Log.w(TAG, "Native popup request skipped", it) }
     }
 
     private val routeCallback = object : MediaRouter2.RouteCallback() {
@@ -797,6 +796,9 @@ object RfcommController {
             this.addAction(OppoPodsAction.ACTION_ACTIVE_PROFILE_CHANGED)
         }, Context.RECEIVER_EXPORTED)
 
+        popupSession = SystemClock.elapsedRealtime()
+        popupProduct = context.getSharedPreferences("oppopods_settings", Context.MODE_PRIVATE)
+            .getString("popup_model_${device.address}", null)
         currentDeviceColor = DeviceAppearanceStore.getColor(context, device.address, activeProfile.id)
 
         Intent(OppoPodsAction.ACTION_PODS_CONNECTED).apply {
@@ -820,6 +822,7 @@ object RfcommController {
 
         isPodConnected = true
         firstBatteryReceived = false
+        if (showConnectionPopupEnabled) showConnectionPopup(context, null)
 
         // Start persistent RFCOMM connection and battery polling
         CoroutineScope(Dispatchers.IO).launch {
@@ -1074,6 +1077,11 @@ object RfcommController {
 
         // Try parse 0x8103 product id -> rebuild profile from the bundled model whitelist
         val productId = ProductIdParser.parse(packet)
+        if (productId != null && productId.matches(Regex("[0-9a-fA-F]{6}"))) {
+            popupProduct = productId.uppercase()
+            mContext?.getSharedPreferences("oppopods_settings", Context.MODE_PRIVATE)?.edit()
+                ?.putString("popup_model_${mDevice.address}", popupProduct)?.apply()
+        }
         if (productId != null) {
             Log.d(TAG, "Product id received: $productId")
             val context = mContext

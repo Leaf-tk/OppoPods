@@ -365,6 +365,7 @@ object MiBluetoothToastHook : HookContext() {
         fun initializeNotificationReceiver(instance: Any?) {
             val context = getObjectField(instance, "mContext") as Context
             if (notificationReceiver != null) return
+            moe.chenxy.oppopods.pods.NativeConnectionPopup.register(context)
             notificationSettings = loadNotificationSettings(context)
             cacheNotificationSettings(context, notificationSettings)
             if (!notificationSettings.showConnectionNotification) {
@@ -513,6 +514,7 @@ object MiBluetoothToastHook : HookContext() {
     }
 
     override fun onHotReloading() {
+        moe.chenxy.oppopods.pods.NativeConnectionPopup.unregister()
         notificationReceiver?.let { receiver ->
             runCatching { notificationReceiverContext?.unregisterReceiver(receiver) }
         }
