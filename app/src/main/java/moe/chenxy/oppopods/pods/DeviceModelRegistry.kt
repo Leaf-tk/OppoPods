@@ -213,6 +213,19 @@ object DeviceModelRegistry {
                 (0 until gameSoundTypes.length()).any {
                     (gameSoundTypes.optJSONObject(it)?.optInt("type") ?: 0) != 0
                 }
+        val promptRange = func.optJSONObject("promptVolumeRange")
+        val rawPromptMin = promptRange?.optInt("min", -1) ?: -1
+        val rawPromptMax = promptRange?.optInt("max", -1) ?: -1
+        val promptVolumeMin = if (rawPromptMin in PromptVolumeDefaults.MIN..PromptVolumeDefaults.MAX) {
+            rawPromptMin
+        } else {
+            PromptVolumeDefaults.MIN
+        }
+        val promptVolumeMax = if (rawPromptMax in promptVolumeMin..PromptVolumeDefaults.MAX) {
+            rawPromptMax
+        } else {
+            PromptVolumeDefaults.MAX.coerceAtLeast(promptVolumeMin)
+        }
 
         return DeviceCapabilities(
             modelId = modelId,
@@ -229,6 +242,9 @@ object DeviceModelRegistry {
             hasWearDetection = flagOn(func, "wearDetection"),
             hasGameMode = gameModeSupported(func) || hasGameSound,
             hasGameSound = hasGameSound,
+            hasPromptVolume = flagOn(func, "promptVolume"),
+            promptVolumeMin = promptVolumeMin,
+            promptVolumeMax = promptVolumeMax,
             hasCustomEq = flagOn(func, "customEqualizer"),
             eqPresets = parseEqPresets(func),
             customEqFrequencies = func.optJSONArray("customEqFrequency")?.let { array ->

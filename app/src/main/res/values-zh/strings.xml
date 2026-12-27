@@ -321,4 +321,6 @@
     <string name="hearing_des_low_intro1">底鼓更澎湃有力</string>
     <string name="hearing_fit_test_hint_link">耳机贴合度检测</string>
     <string name="hearing_in_use">已应用</string>
+    <string name="prompt_volume">提示音音量</string>
+    <string name="prompt_volume_mute">静音</string>
 </resources>

@@ -68,6 +68,15 @@ object OppoPackets {
     /** Query current headset spatial type: 0x012A. */
     fun buildQueryHeadsetSpatialType(): ByteArray = buildPacket(Cmd.QUERY_HEADSET_SPATIAL_TYPE)
 
+    /** Query current prompt tone volume: 0x0130. */
+    fun buildQueryPromptVolume(): ByteArray = buildPacket(Cmd.QUERY_PROMPT_VOLUME)
+
+    /** Set prompt tone volume (1..10): 0x0427. */
+    fun buildSetPromptVolume(volume: Int): ByteArray = buildPacket(
+        Cmd.SET_PROMPT_VOLUME,
+        payload = byteArrayOf(volume.coerceIn(PromptVolumeDefaults.MIN, PromptVolumeDefaults.MAX).toByte()),
+    )
+
     /** Set the headset spatial type: 0x0422. */
     fun buildSetSpatialAudioMode(mode: Int): ByteArray = buildPacket(
         Cmd.SET_SPATIAL_AUDIO,
@@ -188,6 +197,7 @@ object OppoPackets {
             Cmd.EVENT_CODE_FIT_RESULT,
             Cmd.EVENT_CODE_HEARING_STATUS,
             Cmd.EVENT_CODE_EAR_SCAN,
+            Cmd.EVENT_CODE_PUBLIC,
         )
         val merged = (codes + required).distinct()
         val payload = byteArrayOf(merged.size.toByte()) + merged.map { it.toByte() }.toByteArray()
@@ -412,6 +422,13 @@ object SpatialAudioMode {
     const val HEAD_TRACKING = 0x02
 }
 
+/** Default official HeyMelody prompt tone volume bounds (1..10, default 6). */
+object PromptVolumeDefaults {
+    const val MIN = 1
+    const val MAX = 10
+    const val DEFAULT = 6
+}
+
 /** Protocol command codes. */
 object Cmd {
     /** Query product id (getRemotePID) */
@@ -446,6 +463,14 @@ object Cmd {
     const val QUERY_HEADSET_SPATIAL_TYPE = 0x012A
     /** Headset spatial mode response */
     const val HEADSET_SPATIAL_TYPE_RESPONSE = 0x812A
+    /** Query prompt tone volume */
+    const val QUERY_PROMPT_VOLUME = 0x0130
+    /** Prompt tone volume query response */
+    const val PROMPT_VOLUME_RESPONSE = 0x8130
+    /** Set prompt tone volume */
+    const val SET_PROMPT_VOLUME = 0x0427
+    /** Set prompt tone volume response */
+    const val SET_PROMPT_VOLUME_RESPONSE = 0x8427
     /** Query battery */
     const val QUERY_BATTERY = 0x0106
     /** Battery response from earphone */
@@ -483,6 +508,8 @@ object Cmd {
     const val EVENT_CODE_HEARING_STATUS = 8
     /** 0x0204 事件码：耳道扫描数据 */
     const val EVENT_CODE_EAR_SCAN = 14
+    /** 0x0204 事件码：通用状态上报（bit 0 = 提示音音量） */
+    const val EVENT_CODE_PUBLIC = 15
     /** Subscribe response */
     const val SUBSCRIBE_BROADCAST_RESPONSE = 0x8205
 }
@@ -1012,9 +1039,18 @@ object SpatialAudioParser {
 object RemoteCapabilityParser {
     // Official HeyMelody 17.6.5 maps handshake bit 47 to both 0x0422 and 0x012A.
     private const val HEADSET_SPATIAL_TYPE_CAPABILITY_BIT = 47
+    // Official HeyMelody maps handshake bit 57 (byte 7, bit 1) to 0x0130 and 0x0427.
+    private const val PROMPT_VOLUME_CAPABILITY_BIT = 57
 
     /** Returns null for non-handshake packets and a support value for 0x8100 responses. */
-    fun supportsHeadsetSpatialType(packet: ByteArray): Boolean? {
+    fun supportsHeadsetSpatialType(packet: ByteArray): Boolean? =
+        hasCapabilityBit(packet, HEADSET_SPATIAL_TYPE_CAPABILITY_BIT)
+
+    /** Returns null for non-handshake packets and a support value for 0x8100 responses. */
+    fun supportsPromptVolume(packet: ByteArray): Boolean? =
+        hasCapabilityBit(packet, PROMPT_VOLUME_CAPABILITY_BIT)
+
+    private fun hasCapabilityBit(packet: ByteArray, bit: Int): Boolean? {
         if (packet.size < 10 || packet[0] != 0xAA.toByte()) return null
         val cmd = (packet[4].toInt() and 0xFF) or ((packet[5].toInt() and 0xFF) shl 8)
         if (cmd != Cmd.HANDSHAKE_RESPONSE) return null
@@ -1024,11 +1060,53 @@ object RemoteCapabilityParser {
         if (payLen < 1 || packet.size < payloadStart + payLen) return false
         if (packet[payloadStart].toInt() != 0) return false
 
-        val capabilityByteIndex = payloadStart + 1 + HEADSET_SPATIAL_TYPE_CAPABILITY_BIT / 8
+        val capabilityByteIndex = payloadStart + 1 + bit / 8
         if (capabilityByteIndex >= payloadStart + payLen) return false
-        val bitMask = 1 shl (HEADSET_SPATIAL_TYPE_CAPABILITY_BIT % 8)
+        val bitMask = 1 shl (bit % 8)
         return (packet[capabilityByteIndex].toInt() and 0xFF and bitMask) != 0
     }
+}
+
+/**
+ * Parses prompt tone volume responses and notifications.
+ *
+ * - 0x8130 / 0x8427 payload: [status][volume]
+ * - 0x0204 payload: [0x0F][flags LE16 (bit 0 = prompt volume)][volume]
+ */
+object PromptVolumeParser {
+    fun parseResponse(packet: ByteArray): Int? {
+        if (packet.size < 11 || packet[0] != 0xAA.toByte()) return null
+        val cmd = (packet[4].toInt() and 0xFF) or ((packet[5].toInt() and 0xFF) shl 8)
+        if (cmd != Cmd.PROMPT_VOLUME_RESPONSE && cmd != Cmd.SET_PROMPT_VOLUME_RESPONSE) return null
+
+        val payLen = (packet[7].toInt() and 0xFF) or ((packet[8].toInt() and 0xFF) shl 8)
+        val payloadStart = 9
+        if (payLen < 2 || packet.size < payloadStart + payLen) return null
+        if ((packet[payloadStart].toInt() and 0xFF) != 0x00) return null
+
+        val volume = packet[payloadStart + 1].toInt() and 0xFF
+        return volume.takeIf { it > 0 }
+    }
+
+    fun parseNotify(packet: ByteArray): Int? {
+        if (packet.size < 13 || packet[0] != 0xAA.toByte()) return null
+        val cmd = (packet[4].toInt() and 0xFF) or ((packet[5].toInt() and 0xFF) shl 8)
+        if (cmd != Cmd.ANC_MODE_NOTIFY) return null
+
+        val payLen = (packet[7].toInt() and 0xFF) or ((packet[8].toInt() and 0xFF) shl 8)
+        val payloadStart = 9
+        if (payLen < 4 || packet.size < payloadStart + payLen) return null
+        if ((packet[payloadStart].toInt() and 0xFF) != Cmd.EVENT_CODE_PUBLIC) return null
+
+        val flags = (packet[payloadStart + 1].toInt() and 0xFF) or
+            ((packet[payloadStart + 2].toInt() and 0xFF) shl 8)
+        if ((flags and 0x01) == 0) return null
+
+        val volume = packet[payloadStart + 3].toInt() and 0xFF
+        return volume.takeIf { it > 0 }
+    }
+
+    fun parse(packet: ByteArray): Int? = parseResponse(packet) ?: parseNotify(packet)
 }
 
 object SwitchFeatureSetParser {

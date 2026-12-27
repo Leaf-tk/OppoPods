@@ -77,6 +77,9 @@ object RfcommController {
     private var currentSpatialSound: Boolean = false
     @Volatile
     private var remoteSupportsHeadsetSpatialType = false
+    @Volatile
+    private var remoteSupportsPromptVolume = false
+    private var currentPromptVolume: Int = PromptVolumeDefaults.DEFAULT
     private var currentNoiseLevel: Int = NoiseLevel.DEEP
     /** -1 = unknown / not in smart mode; otherwise a [NoiseLevel] constant of the
      *  level smart mode is currently auto-applying (LIGHT/MEDIUM/DEEP). */
@@ -313,6 +316,16 @@ object RfcommController {
         }
     }
 
+    private fun changeUIPromptVolumeStatus() {
+        Intent(OppoPodsAction.ACTION_PODS_PROMPT_VOLUME_CHANGED).apply {
+            this.putExtra(OppoPodsAction.EXTRA_PROMPT_VOLUME, currentPromptVolume)
+            this.putExtra(OppoPodsAction.EXTRA_PROMPT_VOLUME_SUPPORTED, remoteSupportsPromptVolume)
+            this.`package` = BuildConfig.APPLICATION_ID
+            this.addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            mContext?.sendBroadcast(this)
+        }
+    }
+
     private fun changeUINoiseLevelStatus(level: Int) {
         Intent(OppoPodsAction.ACTION_PODS_NOISE_LEVEL_CHANGED).apply {
             this.putExtra("level", level)
@@ -458,6 +471,7 @@ object RfcommController {
                 changeUIEqStatus()
                 changeUISpatialAudioStatus(currentSpatialAudioMode)
                 changeUISpatialSoundStatus(currentSpatialSound)
+                changeUIPromptVolumeStatus()
                 changeUINoiseLevelStatus(currentNoiseLevel)
                 changeUISmartAncLevel(currentSmartAncLevel)
                 changeUIAutoPlayPauseStatus(currentAutoPlayPause)
@@ -536,6 +550,13 @@ object RfcommController {
             OppoPodsAction.ACTION_SPATIAL_SOUND_SET -> {
                 val enabled = intent.getBooleanExtra("enabled", false)
                 setSpatialSound(enabled)
+            }
+            OppoPodsAction.ACTION_PROMPT_VOLUME_SET -> {
+                val volume = intent.getIntExtra(
+                    OppoPodsAction.EXTRA_PROMPT_VOLUME,
+                    PromptVolumeDefaults.DEFAULT,
+                )
+                setPromptVolume(volume)
             }
             OppoPodsAction.ACTION_NOISE_LEVEL_SET -> {
                 val requestedAddress = intent.getStringExtra("address")
@@ -747,6 +768,8 @@ object RfcommController {
         if (!::mDevice.isInitialized || !mDevice.address.equals(device.address, ignoreCase = true)) {
             // Runtime command support belongs to the connected headset, not to its model profile.
             remoteSupportsHeadsetSpatialType = false
+            remoteSupportsPromptVolume = false
+            currentPromptVolume = PromptVolumeDefaults.DEFAULT
             currentSpatialAudioMode = SpatialAudioMode.OFF
             currentSpatialSound = false
         }
@@ -789,6 +812,7 @@ object RfcommController {
             this.addAction(OppoPodsAction.ACTION_EQ_PRESET_DELETE)
             this.addAction(OppoPodsAction.ACTION_SPATIAL_AUDIO_SET)
             this.addAction(OppoPodsAction.ACTION_SPATIAL_SOUND_SET)
+            this.addAction(OppoPodsAction.ACTION_PROMPT_VOLUME_SET)
             this.addAction(OppoPodsAction.ACTION_NOISE_LEVEL_SET)
             this.addAction(OppoPodsAction.ACTION_AUTO_PLAY_PAUSE_SET)
             this.addAction(OppoPodsAction.ACTION_DUAL_DEVICE_SET)
@@ -1027,12 +1051,26 @@ object RfcommController {
             broadcastGestureReport(packet)
         }
 
-        RemoteCapabilityParser.supportsHeadsetSpatialType(packet)?.let { supported ->
-            remoteSupportsHeadsetSpatialType = supported
-            Log.d(TAG, "Remote spatial type protocol supported=$supported")
-            if (supported) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    sendPacketSafe(OppoPackets.buildQueryHeadsetSpatialType(), "query spatial type")
+        val supportsSpatial = RemoteCapabilityParser.supportsHeadsetSpatialType(packet)
+        val supportsPromptVolume = RemoteCapabilityParser.supportsPromptVolume(packet)
+        if (supportsSpatial != null || supportsPromptVolume != null) {
+            if (supportsSpatial != null) {
+                remoteSupportsHeadsetSpatialType = supportsSpatial
+                Log.d(TAG, "Remote spatial type protocol supported=$supportsSpatial")
+                if (supportsSpatial) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        sendPacketSafe(OppoPackets.buildQueryHeadsetSpatialType(), "query spatial type")
+                    }
+                }
+            }
+            if (supportsPromptVolume != null) {
+                remoteSupportsPromptVolume = supportsPromptVolume
+                Log.d(TAG, "Remote prompt volume protocol supported=$supportsPromptVolume")
+                changeUIPromptVolumeStatus()
+                if (supportsPromptVolume) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        sendPacketSafe(OppoPackets.buildQueryPromptVolume(), "query prompt volume")
+                    }
                 }
             }
             return
@@ -1249,6 +1287,17 @@ object RfcommController {
             return
         }
 
+        val promptVolumeResult = PromptVolumeParser.parse(packet)
+        if (promptVolumeResult != null) {
+            Log.d(TAG, "Prompt volume received: $promptVolumeResult")
+            currentPromptVolume = promptVolumeResult.coerceIn(
+                PromptVolumeDefaults.MIN,
+                PromptVolumeDefaults.MAX,
+            )
+            changeUIPromptVolumeStatus()
+            return
+        }
+
         val setFeatureResult = SwitchFeatureSetParser.parse(packet)
         if (setFeatureResult != null) {
             Log.d(TAG, "Switch feature response: status=${setFeatureResult.status}, value=${setFeatureResult.value}")
@@ -1290,6 +1339,8 @@ object RfcommController {
         currentSpatialAudioMode = SpatialAudioMode.OFF
         currentSpatialSound = false
         remoteSupportsHeadsetSpatialType = false
+        remoteSupportsPromptVolume = false
+        currentPromptVolume = PromptVolumeDefaults.DEFAULT
         currentEqPresetId = -1
         currentDeviceEqPresets = emptyList()
         pendingDeletedEqIds.clear()
@@ -1414,6 +1465,26 @@ object RfcommController {
                 activeProfile.spatialSoundPacket(enabled)
             }
             sendPacketSafe(packet, "set spatial sound")
+        }
+    }
+
+    fun setPromptVolume(volume: Int) {
+        val min = if (::activeProfile.isInitialized) {
+            activeProfile.promptVolumeMin.coerceIn(PromptVolumeDefaults.MIN, PromptVolumeDefaults.MAX)
+        } else {
+            PromptVolumeDefaults.MIN
+        }
+        val max = if (::activeProfile.isInitialized) {
+            activeProfile.promptVolumeMax.coerceIn(min, PromptVolumeDefaults.MAX)
+        } else {
+            PromptVolumeDefaults.MAX
+        }
+        val clamped = volume.coerceIn(min, max)
+        Log.d(TAG, "setPromptVolume: $clamped")
+        currentPromptVolume = clamped
+        changeUIPromptVolumeStatus()
+        CoroutineScope(Dispatchers.IO).launch {
+            sendPacketSafe(OppoPackets.buildSetPromptVolume(clamped), "set prompt volume")
         }
     }
 
@@ -1639,6 +1710,10 @@ object RfcommController {
         if (activeProfile.customEqVisible) {
             delay(50)
             sendPacketSafe(activeProfile.packet(ProfileKeys.QUERY_EQ_ALL), "query all EQ presets", allowReconnect)
+        }
+        if (remoteSupportsPromptVolume || activeProfile.promptVolumeVisible) {
+            delay(50)
+            sendPacketSafe(OppoPackets.buildQueryPromptVolume(), "query prompt volume", allowReconnect)
         }
     }
 

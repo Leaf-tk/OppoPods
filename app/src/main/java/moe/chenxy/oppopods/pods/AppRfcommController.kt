@@ -91,6 +91,12 @@ class AppRfcommController {
     private val _spatialSound = MutableStateFlow(false)
     val spatialSound: StateFlow<Boolean> = _spatialSound
 
+    private val _promptVolumeSupported = MutableStateFlow(false)
+    val promptVolumeSupported: StateFlow<Boolean> = _promptVolumeSupported
+
+    private val _promptVolume = MutableStateFlow(PromptVolumeDefaults.DEFAULT)
+    val promptVolume: StateFlow<Int> = _promptVolume
+
     private val _eqPresets = MutableStateFlow<List<EqPreset>>(emptyList())
     /** 型号内置预设 + 设备端 0x8122 回报的自定义预设。 */
     val eqPresets: StateFlow<List<EqPreset>> = _eqPresets
@@ -188,6 +194,8 @@ class AppRfcommController {
         currentEqPresetId = -1
         _eqPresetId.value = -1
         _ancVariant.value = -1
+        _promptVolumeSupported.value = false
+        _promptVolume.value = PromptVolumeDefaults.DEFAULT
         firstBatteryReceived = false
         _deviceName.value = device.name ?: device.address
         _connectionState.value = ConnectionState.CONNECTING
@@ -267,6 +275,15 @@ class AppRfcommController {
         }
         // 贴合度 / 黄金听感的响应先交给状态机；其余解析器继续按原顺序处理。
         calibration.onPacket(packet)
+
+        RemoteCapabilityParser.supportsPromptVolume(packet)?.let { supported ->
+            _promptVolumeSupported.value = supported
+            Log.d(TAG, "Remote prompt volume protocol supported=$supported")
+            if (supported) {
+                scope.launch { sendPacket(OppoPackets.buildQueryPromptVolume()) }
+            }
+            return
+        }
 
         when (val gestureReport = GestureProtocol.parse(packet)) {
             is GestureProtocol.Report.Functions -> {
@@ -468,6 +485,16 @@ class AppRfcommController {
             return
         }
 
+        val promptVolumeResult = PromptVolumeParser.parse(packet)
+        if (promptVolumeResult != null) {
+            Log.d(TAG, "Prompt volume received: $promptVolumeResult")
+            _promptVolume.value = promptVolumeResult.coerceIn(
+                PromptVolumeDefaults.MIN,
+                PromptVolumeDefaults.MAX,
+            )
+            return
+        }
+
         val setFeatureResult = SwitchFeatureSetParser.parse(packet)
         if (setFeatureResult != null) {
             Log.d(TAG, "Switch feature response: status=${setFeatureResult.status}, value=${setFeatureResult.value}")
@@ -515,6 +542,22 @@ class AppRfcommController {
     fun setSpatialSound(enabled: Boolean) {
         _spatialSound.value = enabled
         scope.launch { sendPacket(profile.spatialSoundPacket(enabled)) }
+    }
+
+    fun setPromptVolume(volume: Int) {
+        val min = if (::profile.isInitialized) {
+            profile.promptVolumeMin.coerceIn(PromptVolumeDefaults.MIN, PromptVolumeDefaults.MAX)
+        } else {
+            PromptVolumeDefaults.MIN
+        }
+        val max = if (::profile.isInitialized) {
+            profile.promptVolumeMax.coerceIn(min, PromptVolumeDefaults.MAX)
+        } else {
+            PromptVolumeDefaults.MAX
+        }
+        val clamped = volume.coerceIn(min, max)
+        _promptVolume.value = clamped
+        scope.launch { sendPacket(OppoPackets.buildSetPromptVolume(clamped)) }
     }
 
     fun setEqPreset(id: Int) {
@@ -674,6 +717,10 @@ class AppRfcommController {
                 delay(50)
                 sendPacket(profile.packet(ProfileKeys.QUERY_EQ_ALL))
             }
+            if (_promptVolumeSupported.value || profile.promptVolumeVisible) {
+                delay(50)
+                sendPacket(OppoPackets.buildQueryPromptVolume())
+            }
         }
     }
 
@@ -710,6 +757,8 @@ class AppRfcommController {
         _autoPlayPause.value = false
         _dualDevice.value = false
         _spatialSound.value = false
+        _promptVolumeSupported.value = false
+        _promptVolume.value = PromptVolumeDefaults.DEFAULT
         currentEqPresetId = -1
         _eqPresetId.value = -1
         _eqPresets.value = emptyList()

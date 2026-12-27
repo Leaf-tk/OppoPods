@@ -75,6 +75,7 @@ import moe.chenxy.oppopods.pods.PodImageSlot
 import moe.chenxy.oppopods.pods.PodImageStore
 import moe.chenxy.oppopods.pods.OfficialArtworkStore
 import moe.chenxy.oppopods.pods.NoiseControlMode
+import moe.chenxy.oppopods.pods.PromptVolumeDefaults
 import moe.chenxy.oppopods.pods.RfcommConnectionMethod
 import moe.chenxy.oppopods.pods.SpatialAudioMode
 import moe.chenxy.oppopods.utils.SaveOnHideEffect
@@ -160,6 +161,8 @@ fun MainUI(
     val hookDeviceEqPresets = remember { mutableStateOf<List<EqDevicePreset>>(emptyList()) }
     val spatialAudioMode = remember { mutableStateOf(SpatialAudioMode.OFF) }
     val spatialSound = remember { mutableStateOf(false) }
+    val hookPromptVolume = remember { mutableIntStateOf(PromptVolumeDefaults.DEFAULT) }
+    val hookPromptVolumeSupported = remember { mutableStateOf(false) }
     val noiseLevel = remember { mutableStateOf(moe.chenxy.oppopods.pods.NoiseLevel.DEEP) }
     val smartAncLevel = remember { mutableStateOf(-1) }
     val autoPlayPause = remember { mutableStateOf(false) }
@@ -311,6 +314,8 @@ fun MainUI(
     val appEqPresetId by appController.eqPresetId.collectAsState()
     val appSpatialAudioMode by appController.spatialAudioMode.collectAsState()
     val appSpatialSound by appController.spatialSound.collectAsState()
+    val appPromptVolume by appController.promptVolume.collectAsState()
+    val appPromptVolumeSupported by appController.promptVolumeSupported.collectAsState()
     val appNoiseLevel by appController.noiseLevel.collectAsState()
     val appSmartAncLevel by appController.smartAncLevel.collectAsState()
     val appAutoPlayPause by appController.autoPlayPause.collectAsState()
@@ -365,6 +370,9 @@ fun MainUI(
     val displayEqCurrentName = displayEqPresets.firstOrNull { it.id == displayEqPresetId }?.name.orEmpty()
     val displaySpatialAudioMode = if (isStandaloneConnected) appSpatialAudioMode else spatialAudioMode.value
     val displaySpatialSound = if (isStandaloneConnected) appSpatialSound else spatialSound.value
+    val displayPromptVolume = if (isStandaloneConnected) appPromptVolume else hookPromptVolume.intValue
+    val displayPromptVolumeVisible = activeProfile.value.promptVolumeVisible ||
+        if (isStandaloneConnected) appPromptVolumeSupported else hookPromptVolumeSupported.value
     val displayNoiseLevel = if (isStandaloneConnected) appNoiseLevel else noiseLevel.value
     val displaySmartAncLevel = if (isStandaloneConnected) appSmartAncLevel else smartAncLevel.value
     val displayAutoPlayPause = if (isStandaloneConnected) appAutoPlayPause else autoPlayPause.value
@@ -557,6 +565,20 @@ fun MainUI(
                         spatialSound.value = p1.getBooleanExtra("enabled", false)
                     }
 
+                    OppoPodsAction.ACTION_PODS_PROMPT_VOLUME_CHANGED -> {
+                        val vol = p1.getIntExtra(
+                            OppoPodsAction.EXTRA_PROMPT_VOLUME,
+                            PromptVolumeDefaults.DEFAULT,
+                        )
+                        if (vol > 0) hookPromptVolume.intValue = vol
+                        if (p1.hasExtra(OppoPodsAction.EXTRA_PROMPT_VOLUME_SUPPORTED)) {
+                            hookPromptVolumeSupported.value = p1.getBooleanExtra(
+                                OppoPodsAction.EXTRA_PROMPT_VOLUME_SUPPORTED,
+                                false,
+                            )
+                        }
+                    }
+
                     OppoPodsAction.ACTION_PODS_NOISE_LEVEL_CHANGED -> {
                         noiseLevel.value = p1.getIntExtra("level", moe.chenxy.oppopods.pods.NoiseLevel.DEEP)
                     }
@@ -631,6 +653,8 @@ fun MainUI(
                         hookEqPresetId.value = -1
                         hookDeviceEqPresets.value = emptyList()
                         hookAncVariant.value = -1
+                        hookPromptVolume.intValue = PromptVolumeDefaults.DEFAULT
+                        hookPromptVolumeSupported.value = false
                         // 保留 hookDeviceColor，断连时继续显示最近配色的素材
                         hookCalibration.value = CalibrationState()
                         hookGestureAssignments.value = null
@@ -664,6 +688,7 @@ fun MainUI(
             addAction(OppoPodsAction.ACTION_PODS_PROFILE_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_SPATIAL_AUDIO_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_SPATIAL_SOUND_CHANGED)
+            addAction(OppoPodsAction.ACTION_PODS_PROMPT_VOLUME_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_NOISE_LEVEL_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_SMART_ANC_LEVEL_CHANGED)
             addAction(OppoPodsAction.ACTION_PODS_AUTO_PLAY_PAUSE_CHANGED)
@@ -874,6 +899,22 @@ fun MainUI(
             setPackage("com.android.bluetooth")
             context.sendBroadcast(this)
         }
+    }
+
+    fun setPromptVolume(volume: Int) {
+        val min = activeProfile.value.promptVolumeMin.coerceIn(PromptVolumeDefaults.MIN, PromptVolumeDefaults.MAX)
+        val max = activeProfile.value.promptVolumeMax.coerceIn(min, PromptVolumeDefaults.MAX)
+        val clamped = volume.coerceIn(min, max)
+        if (isStandaloneConnected) {
+            appController.setPromptVolume(clamped)
+            return
+        }
+        hookPromptVolume.intValue = clamped
+        context.sendBroadcast(Intent(OppoPodsAction.ACTION_PROMPT_VOLUME_SET).apply {
+            putExtra(OppoPodsAction.EXTRA_PROMPT_VOLUME, clamped)
+            setPackage("com.android.bluetooth")
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        })
     }
 
     fun setNoiseLevel(level: Int) {
@@ -1324,6 +1365,11 @@ fun MainUI(
                                 spatialSound = displaySpatialSound,
                                 onSpatialSoundChange = { setSpatialSound(it) },
                                 spatialSoundVisible = activeProfile.value.spatialSoundVisible,
+                                promptVolumeVisible = displayPromptVolumeVisible,
+                                promptVolume = displayPromptVolume,
+                                promptVolumeMin = activeProfile.value.promptVolumeMin,
+                                promptVolumeMax = activeProfile.value.promptVolumeMax,
+                                onPromptVolumeChange = { setPromptVolume(it) },
                                 fitDetectionVisible = activeProfile.value.fitDetectionVisible,
                                 hearingEnhancementVisible = activeProfile.value.hearingEnhancementVisible,
                                 hearingName = displayCalibration.currentName,

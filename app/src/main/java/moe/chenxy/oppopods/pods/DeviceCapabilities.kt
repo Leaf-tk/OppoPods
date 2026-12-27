@@ -87,6 +87,12 @@ data class DeviceCapabilities(
     val hasWearDetection: Boolean = false,
     val hasGameMode: Boolean = false,
     val hasGameSound: Boolean = false,
+    /** 提示音音量调节（function.promptVolume，实际控制以握手 bit 57 为准）。 */
+    val hasPromptVolume: Boolean = false,
+    /** 提示音音量最小值（默认 1）。 */
+    val promptVolumeMin: Int = PromptVolumeDefaults.MIN,
+    /** 提示音音量最大值（默认 10）。 */
+    val promptVolumeMax: Int = PromptVolumeDefaults.MAX,
     /** 型号是否声明支持自定义 EQ；用于决定是否查询耳机端预设列表。 */
     val hasCustomEq: Boolean = false,
     /** 型号白名单中的内置 EQ 预设（protocolIndex → modeType → 显示名）。 */

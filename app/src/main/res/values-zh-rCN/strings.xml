@@ -372,4 +372,6 @@
     <string name="gesture_smart_nc">智能降噪</string>
     <string name="calibration_back">返回</string>
     <string name="calibration_connection_required">请先连接耳机后再继续。</string>
+    <string name="prompt_volume">提示音音量</string>
+    <string name="prompt_volume_mute">静音</string>
 </resources>

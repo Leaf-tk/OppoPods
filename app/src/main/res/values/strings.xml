@@ -371,4 +371,6 @@
     <string name="gesture_smart_nc">Smart noise cancellation</string>
     <string name="calibration_back">Back</string>
     <string name="calibration_connection_required">Connect your earbuds to continue.</string>
+    <string name="prompt_volume">Prompt tone volume</string>
+    <string name="prompt_volume_mute">Muted</string>
 </resources>

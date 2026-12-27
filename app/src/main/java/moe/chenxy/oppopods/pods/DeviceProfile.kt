@@ -31,6 +31,10 @@ data class DeviceProfile(
     val connectedDevicesVisible: Boolean = false,
     val spatialAudioVisible: Boolean = false,
     val spatialSoundVisible: Boolean = false,
+    /** 提示音音量调节显隐（来自白名单；运行时也会被握手 bit 57 动态开启）。 */
+    val promptVolumeVisible: Boolean = false,
+    val promptVolumeMin: Int = PromptVolumeDefaults.MIN,
+    val promptVolumeMax: Int = PromptVolumeDefaults.MAX,
     /** 通透模式下的人声变体（标准通透 / 强化人声 / 聆听）；空表示无子档。 */
     val transparencyVariants: List<AncOption> = emptyList(),
     /** 耳塞贴合度检测入口。 */

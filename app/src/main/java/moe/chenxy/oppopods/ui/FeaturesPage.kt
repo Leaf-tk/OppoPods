@@ -6,16 +6,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import moe.chenxy.oppopods.R
+import moe.chenxy.oppopods.pods.PromptVolumeDefaults
 import moe.chenxy.oppopods.pods.SpatialAudioMode
 import moe.chenxy.oppopods.ui.components.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -37,6 +44,11 @@ fun FeaturesPage(
     spatialSound: Boolean = false,
     onSpatialSoundChange: (Boolean) -> Unit = {},
     spatialSoundVisible: Boolean = false,
+    promptVolumeVisible: Boolean = false,
+    promptVolume: Int = PromptVolumeDefaults.DEFAULT,
+    promptVolumeMin: Int = PromptVolumeDefaults.MIN,
+    promptVolumeMax: Int = PromptVolumeDefaults.MAX,
+    onPromptVolumeChange: (Int) -> Unit = {},
     fitDetectionVisible: Boolean = false,
     hearingEnhancementVisible: Boolean = false,
     hearingName: String = "",
@@ -69,6 +81,28 @@ fun FeaturesPage(
         .takeIf { it >= 0 }
         ?: 0
 
+    val safePromptMin = promptVolumeMin.coerceIn(PromptVolumeDefaults.MIN, PromptVolumeDefaults.MAX)
+    val safePromptMax = promptVolumeMax.coerceIn(safePromptMin, PromptVolumeDefaults.MAX)
+    val clampedPromptVolume = promptVolume.coerceIn(safePromptMin, safePromptMax)
+    var promptSliderValue by remember(clampedPromptVolume, safePromptMin, safePromptMax) {
+        mutableFloatStateOf(clampedPromptVolume.toFloat())
+    }
+    val displayPromptLevel = promptSliderValue.roundToInt().coerceIn(safePromptMin, safePromptMax)
+    val promptVolumeText = if (
+        displayPromptLevel == PromptVolumeDefaults.MIN &&
+        safePromptMin <= PromptVolumeDefaults.MIN
+    ) {
+        stringResource(R.string.prompt_volume_mute)
+    } else {
+        "${displayPromptLevel * 10}%"
+    }
+    val promptSteps = (safePromptMax - safePromptMin - 1).coerceAtLeast(0)
+    val promptKeyPoints = if (safePromptMax > safePromptMin) {
+        (safePromptMin..safePromptMax).map { it.toFloat() }
+    } else {
+        emptyList()
+    }
+
     val pageBackdrop = LocalPageBackdrop.current
     LazyColumn(
         modifier = modifier.fillMaxSize().scrollEndHaptic(),
@@ -80,7 +114,7 @@ fun FeaturesPage(
     ) {
         item {
             androidx.compose.animation.AnimatedVisibility(
-                visible = gameModeVisible || eqVisible || spatialAudioVisible || spatialSoundVisible,
+                visible = gameModeVisible || eqVisible || spatialAudioVisible || spatialSoundVisible || promptVolumeVisible,
                 enter = androidx.compose.animation.expandVertically() +
                         androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.shrinkVertically() +
@@ -125,6 +159,29 @@ fun FeaturesPage(
                                     summary = stringResource(R.string.spatial_sound_summary),
                                     checked = spatialSound,
                                     onCheckedChange = onSpatialSoundChange,
+                                )
+                            }
+                            if (promptVolumeVisible) {
+                                val rangeEnd = if (safePromptMax > safePromptMin) {
+                                    safePromptMax.toFloat()
+                                } else {
+                                    (safePromptMin + 1).toFloat()
+                                }
+                                SliderPreference(
+                                    title = stringResource(R.string.prompt_volume),
+                                    value = promptSliderValue,
+                                    onValueChange = { promptSliderValue = it },
+                                    onValueChangeFinished = {
+                                        onPromptVolumeChange(
+                                            promptSliderValue.roundToInt().coerceIn(safePromptMin, safePromptMax),
+                                        )
+                                    },
+                                    valueText = promptVolumeText,
+                                    valueRange = safePromptMin.toFloat()..rangeEnd,
+                                    steps = promptSteps,
+                                    showKeyPoints = promptKeyPoints.isNotEmpty(),
+                                    keyPoints = promptKeyPoints,
+                                    enabled = safePromptMax > safePromptMin,
                                 )
                             }
                         }

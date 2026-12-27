@@ -29,6 +29,8 @@ object BtLogLabeler {
                 else "切换功能开关"
             }
             Cmd.SET_SPATIAL_AUDIO -> "切换空间音频"
+            Cmd.QUERY_PROMPT_VOLUME -> "查询提示音音量"
+            Cmd.SET_PROMPT_VOLUME -> "设置提示音音量"
             Cmd.QUERY_BATTERY -> "查询电量"
             Cmd.QUERY_ANC_MODE -> "查询ANC模式"
             Cmd.QUERY_STATUS -> "查询状态"
@@ -60,6 +62,8 @@ object BtLogLabeler {
                 else "功能开关响应"
             }
             Cmd.SET_SPATIAL_AUDIO_RESPONSE -> "空间音频响应"
+            Cmd.PROMPT_VOLUME_RESPONSE -> "提示音音量响应"
+            Cmd.SET_PROMPT_VOLUME_RESPONSE -> "设置提示音音量响应"
             Cmd.BROADCAST_CODES_RESPONSE -> "通知能力响应"
             Cmd.SUBSCRIBE_BROADCAST_RESPONSE -> "订阅通知响应"
             Cmd.SPATIAL_AUDIO_NOTIFY -> "空间音频变化通知"
@@ -71,6 +75,7 @@ object BtLogLabeler {
                         0x03 -> "ANC模式变化通知"
                         0x05 -> "游戏模式变化通知"
                         0x06 -> "已连接设备通知"
+                        Cmd.EVENT_CODE_PUBLIC -> "提示音音量变化通知"
                         else -> "设备状态通知"
                     }
                 } else "设备状态通知"
